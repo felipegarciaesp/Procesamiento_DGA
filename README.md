@@ -6,14 +6,14 @@ Codigo para procesar los datos de estaciones DGA. Este codigo toma como inputs l
 Al inicio del script está el vector `variables_a_procesar`:
 
 ```r
-variables_a_procesar <- c("PP", "TMEDIA", "TMAX", "TMIN")
+variables_a_procesar <- c("PP", "TMEDIA", "TMAX", "TMIN", "CAUDAL")
 ```
 
 **En este vector deben ir siempre TODAS las variables que se quieren procesar
 en cada ejecución.** Por ejemplo, para procesar todo:
 
 ```r
-variables_a_procesar <- c("PP", "TMEDIA", "TMAX", "TMIN")
+variables_a_procesar <- c("PP", "TMEDIA", "TMAX", "TMIN", "CAUDAL")
 ```
 
 Cómo funciona la carpeta `Outputs`:
@@ -21,7 +21,7 @@ Cómo funciona la carpeta `Outputs`:
 - La carpeta **no se borra** al ejecutar el código; se crea solo si no existe.
 - Cada variable tiene su **propia subcarpeta** dentro de `Outputs` con el nombre de
   la variable, y ahí se guardan sus dos archivos: `Outputs\PP\Resumen_PP.xlsx` y
-  `Outputs\PP\Criterios_PP.xlsx`; igual para `TMEDIA`, `TMAX` y `TMIN`.
+  `Outputs\PP\Criterios_PP.xlsx`; igual para `TMEDIA`, `TMAX`, `TMIN` y `CAUDAL` (para `CAUDAL` solo se genera el Resumen, ver más abajo).
 - Cada variable del vector genera o **sobrescribe** su `Resumen_<VARIABLE>.xlsx`.
   (`Criterios_<VARIABLE>.xlsx` nunca se sobrescribe, ver "Planilla de criterios").
 - Los archivos de las variables que **no** están en el vector **no se tocan**:
@@ -88,6 +88,33 @@ Con la configuración actual, la disposición resultante es la misma de siempre:
 el bloque año calendario parte en la columna K, el año hidrológico en BK, la
 serie continua en DO y el gráfico diario en DW.
 
+### Datos diarios y datos mensuales
+
+Cada variable de `config_variables` tiene un campo `frecuencia`:
+
+- `"diaria"` (PP, TMEDIA, TMAX, TMIN): la planilla trae la columna `FECHA` con un dato por día.
+- `"mensual"` (CAUDAL, caudal medio mensual): la planilla no trae fecha; trae las columnas `Año` y
+  `Mes` con un dato por mes. El código arma internamente el día 1 de cada mes.
+
+**Verificación automática:** al abrir cada planilla, el código revisa sus primeras filas
+(función `detectar_frecuencia`): si la columna `FECHA` tiene datos es diaria; si no, y existen
+`Año` y `Mes`, es mensual. Si no coincide con lo configurado, avisa con una advertencia y usa la
+frecuencia detectada; si no puede determinarla, se detiene con un mensaje.
+
+Diferencias en los datos **mensuales**:
+
+- **Pestañas de estación:** el valor mensual es el dato original (no se suma ni se promedia).
+  "Cantidad de registros por mes" solo contiene 0 o 1 (rojo = 0, verde = 1). La serie original
+  muestra `Año` y `Mes`, la serie continua es mensual (columnas FECHA, MES, YEAR, Hydro YEAR,
+  valor y Unidad; sin columna DIA) y no hay gráfico diario. El valor anual es el promedio de los
+  meses con dato (ignora `#N/A`) y el promedio anual es el promedio de esos años. El año
+  hidrológico mantiene toda la lógica (incluidos los dos semestres).
+- **Pestaña "Resumen":** la primera tabla muestra **meses con dato por año** (escala de color con
+  verde = 12) en lugar de días con dato (verde = 366). La segunda tabla (semáforo y su leyenda)
+  se mantiene igual.
+- **Criterios:** por ahora no se genera `Criterios_CAUDAL.xlsx` (sus filtros, como "Dias minimos",
+  están pensados para datos diarios).
+
 ### Gráficos por variable
 
 | Variable | Gráficos | Color |
@@ -96,6 +123,7 @@ serie continua en DO y el gráfico diario en DW.
 | `TMAX` | Líneas con marcadores (mensual y anual); línea simple (diario) | Rojo |
 | `TMIN` | Líneas con marcadores (mensual y anual); línea simple (diario) | Azul |
 | `TMEDIA` | Líneas con marcadores (mensual y anual); línea simple (diario) | Verde |
+| `CAUDAL` | Líneas con marcadores (promedio mensual y anual); no tiene gráfico diario | Azul |
 
 Los marcadores tienen el mismo color de relleno y borde que la línea. Se aplica a los gráficos de promedio mensual, anuales y de la serie diaria. En los gráficos de líneas, cada `#N/A` se muestra como un salto (sin línea que una los puntos vecinos): el código activa en cada gráfico la opción de Excel "Mostrar #N/A como celda vacía", disponible en Excel 365 y 2019 en adelante. En versiones antiguas de Excel o en LibreOffice se unirían los puntos. Para
 cambiarlo, editar `grafico_tipo` y `color_grafico` en `config_variables`.
@@ -124,7 +152,8 @@ vuelve a leer ninguna pestaña). De izquierda a derecha:
 1. **Tabla de estaciones**: ID (`E1`, `E2`… = nombre de su pestaña), nombre, código,
    coordenadas UTM, altitud y periodo de registro (`mes/año - mes/año`).
 2. **Días con dato por año**, agrupados por década, con escala de color
-   (rojo = 0 días, amarillo = 183, verde = 366). Abajo, la misma tabla en **año hidrológico**.
+   (rojo = 0 días, amarillo = 183, verde = 366). En datos mensuales (caudal) esta tabla muestra
+   los **meses con dato** (rojo = 0, amarillo = 6, verde = 12). Abajo, la misma tabla en **año hidrológico**.
 3. **Meses con dato por año**, también por década, con semáforo y su misma versión
    en año hidrológico justo debajo. La celda queda vacía si no hay datos.
    La leyenda (al final) indica:
