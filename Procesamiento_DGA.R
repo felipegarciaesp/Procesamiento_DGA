@@ -65,8 +65,8 @@ anio_fin_resumen <- 2026
 #     con configuraciones distintas.
 #
 # Codigos disponibles: los nombres de config_variables (seccion 2).
-# Ejemplo con todas las variables: c("PP", "TMEDIA", "TMAX", "TMIN")
-variables_a_procesar <- c("PP", "TMEDIA", "TMAX", "TMIN")
+# Ejemplo con todas las variables: c("PP", "TMEDIA", "TMAX", "TMIN", "CAUDAL")
+variables_a_procesar <- c("PP", "TMEDIA", "TMAX", "TMIN", "CAUDAL")
 
 ## Directorio de trabajo
 #-------------------
@@ -104,9 +104,19 @@ if (!dir.exists(dir_outputs)) dir.create(dir_outputs, recursive = TRUE)
 #   grafico_diario           : "barras" o "lineas" (tipo del grafico diario)
 #   grafico_tipo             : "barras" o "lineas" (graficos mensual y anuales)
 #   color_grafico            : color (hex) de relleno/borde de las barras o de la linea
+#   frecuencia               : "diaria" (columna FECHA con un dato por dia) o
+#                              "mensual" (columnas Año y Mes con un dato por mes).
+#                              El codigo la verifica automaticamente leyendo la
+#                              planilla (ver detectar_frecuencia); si no coincide,
+#                              avisa y usa la detectada.
+#
+# Variables mensuales: no tienen serie diaria; grafico_diario y titulo_diario se aplican al
+# grafico de la serie mensual continua. Su Resumen cambia: la primera tabla muestra meses con dato (escala
+# 0-12) en vez de dias con dato, y la serie continua es mensual (sin columna DIA).
 config_variables <- list(
 
-  PP = list(patron_archivo           = "^pp|precip",
+  PP = list(frecuencia               = "diaria",
+            patron_archivo           = "^pp|precip",
             patron_columna           = "precip|^pp|valor",
             agregacion               = "suma",
             unidad                   = "mm",
@@ -119,7 +129,8 @@ config_variables <- list(
             grafico_tipo             = "barras",
             color_grafico            = "#ADD8E6"),   # celeste (Light Blue)
 
-  TMEDIA = list(patron_archivo           = "tmed",
+  TMEDIA = list(frecuencia               = "diaria",
+                patron_archivo           = "tmed",
                 patron_columna           = "^tmed|temp|valor",
                 agregacion               = "promedio",
                 unidad                   = "°C",
@@ -132,7 +143,8 @@ config_variables <- list(
                 grafico_tipo             = "lineas",
                 color_grafico            = "#00B050"),   # verde
 
-  TMAX = list(patron_archivo           = "tmax",
+  TMAX = list(frecuencia               = "diaria",
+              patron_archivo           = "tmax",
               patron_columna           = "^tmax|temp|valor",
               agregacion               = "promedio",
               unidad                   = "°C",
@@ -145,7 +157,8 @@ config_variables <- list(
               grafico_tipo             = "lineas",
               color_grafico            = "#FF0000"),   # rojo
 
-  TMIN = list(patron_archivo           = "tmin",
+  TMIN = list(frecuencia               = "diaria",
+              patron_archivo           = "tmin",
               patron_columna           = "^tmin|temp|valor",
               agregacion               = "promedio",
               unidad                   = "°C",
@@ -156,15 +169,22 @@ config_variables <- list(
               titulo_diario            = "Temperatura mínima diaria",
               grafico_diario           = "lineas",
               grafico_tipo             = "lineas",
-              color_grafico            = "#0070C0")    # azul
+              color_grafico            = "#0070C0"),   # azul
 
-  # Ejemplo para caudales (cuando exista la planilla de entrada):
-  # , Q = list(patron_archivo = "^q|caudal", patron_columna = "caudal|valor",
-  #            agregacion = "promedio", unidad = "m3/s",
-  #            nombre_tabla = "Caudal", abrev = "Q", nombre_grafico = "Caudal",
-  #            grafico_promedio_mensual = "Caudal medio mensual",
-  #            titulo_diario = "Caudales diarios", grafico_diario = "lineas",
-  #            grafico_tipo = "lineas", color_grafico = "#7030A0")
+  # Caudal medio mensual: planilla con un dato por mes (columnas Año y Mes)
+  CAUDAL = list(frecuencia               = "mensual",
+                patron_archivo           = "caudal",
+                patron_columna           = "caudal|valor",
+                agregacion               = "promedio",
+                unidad                   = "m³/s",
+                nombre_tabla             = "Caudal medio",
+                abrev                    = "Q",
+                nombre_grafico           = "Caudal medio",
+                grafico_promedio_mensual = "Caudal medio mensual",
+                titulo_diario            = "Caudal medio mensual",   # titulo del grafico de la serie mensual
+                grafico_diario           = "lineas",                 # titulo del grafico de la serie mensual
+                grafico_tipo             = "lineas",
+                color_grafico            = "#0070C0")    # azul
 )
 
 # Validacion de la configuracion
@@ -172,6 +192,9 @@ for (cod in names(config_variables)) {
   cfg <- config_variables[[cod]]
   if (!(cfg$agregacion %in% c("suma", "promedio"))) {
     stop("La variable ", cod, " tiene una agregacion no valida: ", cfg$agregacion)
+  }
+  if (!(cfg$frecuencia %in% c("diaria", "mensual"))) {
+    stop("La variable ", cod, " tiene una frecuencia no valida: ", cfg$frecuencia)
   }
   if (!(cfg$grafico_diario %in% c("barras", "lineas"))) {
     stop("La variable ", cod, " tiene un grafico_diario no valido: ", cfg$grafico_diario)
@@ -252,21 +275,55 @@ agregar <- function(v, tipo) {
 # 5. LECTURA
 # =====================================================================
 
+# Patrones (sobre nombres sin tildes ni mayusculas) de las columnas Año y Mes
+patron_col_anio <- "^a.{0,10}o$|^year$"
+patron_col_mes  <- "^mes$|^month$"
+
+# Detecta si una planilla tiene datos diarios o mensuales mirando las primeras
+# filas de la primera pestaña de estacion que exista:
+#   - columna FECHA con datos            -> "diaria"
+#   - sin FECHA con datos, pero con Año y Mes -> "mensual"
+detectar_frecuencia <- function(wb_in, hojas_estacion) {
+  for (hoja in hojas_estacion) {
+    df <- wb_to_df(wb_in, sheet = hoja, rows = 1:200, detect_dates = TRUE, check_names = TRUE)
+    if (is.null(df) || nrow(df) == 0) next
+    nombres <- tolower(iconv(names(df), to = "ASCII//TRANSLIT"))
+    i_fecha <- grep("fecha", nombres)
+    if (length(i_fecha) > 0 && any(!is.na(df[[i_fecha[1]]]))) return("diaria")
+    if (length(grep(patron_col_anio, nombres)) > 0 && length(grep(patron_col_mes, nombres)) > 0) {
+      return("mensual")
+    }
+  }
+  NA_character_
+}
+
 # Lee una pestaña de estacion desde el libro ya cargado en memoria.
 # Devuelve NULL si la pestaña no tiene datos.
-leer_estacion <- function(wb_in, hoja, cfg) {
+#
+# Frecuencia "diaria": la fecha viene en la columna FECHA.
+# Frecuencia "mensual": no hay FECHA; se arma el dia 1 de cada mes a partir de
+# las columnas Año y Mes. Asi el resto del codigo trabaja siempre con fechas.
+leer_estacion <- function(wb_in, hoja, cfg, frecuencia = "diaria") {
 
   # check_names = TRUE: los espacios de los rotulos pasan a "." (como en openxlsx)
   df <- wb_to_df(wb_in, sheet = hoja, detect_dates = TRUE, check_names = TRUE)
   if (is.null(df) || nrow(df) == 0) return(NULL)
 
-  col_fecha <- buscar_columna(df, "fecha", "FECHA")
   col_valor <- buscar_columna(df, cfg$patron_columna, "valores")
   col_unid  <- buscar_columna(df, "unidad", "unidad")
 
+  if (frecuencia == "diaria") {
+    fechas <- as.Date(df[[buscar_columna(df, "fecha", "FECHA")]])
+  } else {
+    anio   <- suppressWarnings(as.integer(df[[buscar_columna(df, patron_col_anio, "Año")]]))
+    mes    <- suppressWarnings(as.integer(df[[buscar_columna(df, patron_col_mes, "Mes")]]))
+    fechas <- as.Date(ifelse(is.na(anio) | is.na(mes) | mes < 1 | mes > 12, NA_character_,
+                             sprintf("%04d-%02d-01", anio, mes)))
+  }
+
   list(info         = unname(sapply(info_columnas, function(col) as.character(df[[col]][1]))),
        nombre_valor = col_valor,
-       serie        = data.frame(FECHA  = as.Date(df[[col_fecha]]),
+       serie        = data.frame(FECHA  = fechas,
                                  VALOR  = df[[col_valor]],
                                  Unidad = df[[col_unid]],
                                  stringsAsFactors = FALSE))
@@ -282,7 +339,11 @@ leer_estacion <- function(wb_in, hoja, cfg) {
 #
 # Solo el año hidrologico incluye los dos semestres, cuyos nombres dependen
 # del mes de inicio (ej: ABR-SEP y OCT-MAR, o MAY-OCT y NOV-ABR).
-calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologico) {
+#
+# Con frecuencia "mensual" cada fecha es el dia 1 de un mes: el valor mensual es
+# el dato original y la cantidad de registros por mes es solo 0 o 1.
+calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologico,
+                             frecuencia = "diaria") {
 
   validos <- !is.na(fechas) & !is.na(valores)
   if (!any(validos)) stop("La serie no tiene valores validos.")
@@ -308,6 +369,7 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
 
   # Cantidad de registros por mes y meses con informacion
   conteo   <- matrix(as.integer(table(f_anio, f_mes)), nrow = n, ncol = 12)
+  if (frecuencia == "mensual") conteo <- pmin(conteo, 1L)   # fechas repetidas cuentan una vez
   n_meses  <- rowSums(conteo > 0)
 
   # Valores mensuales (suma o promedio de los datos diarios); NA si no hay datos
@@ -340,6 +402,11 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
   prom_mensual <- apply(mensual, 2, agregar, tipo = "promedio")
   resumen_prom <- sapply(grupos_meses, function(idx) agregar(prom_mensual[idx], agregacion))
 
+  # Maximo y minimo registrados en cada mes (todos los enero, todos los febrero, etc.)
+  extremo <- function(f) apply(mensual, 2, function(x) if (all(is.na(x))) NA_real_ else f(x, na.rm = TRUE))
+  max_mensual <- extremo(max)
+  min_mensual <- extremo(min)
+
   # Serie mensual en vector (una fila por mes)
   mes_vec     <- rep(orden, times = n)
   anio_vec    <- rep(anios, each = 12)
@@ -350,6 +417,7 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
                             VALOR = as.numeric(t(mensual)))
 
   list(hidrologico    = hidrologico,
+       frecuencia     = frecuencia,
        anios          = anios,
        etiquetas      = etiquetas,
        meses          = meses,
@@ -358,6 +426,8 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
        mensual        = mensual,
        vector_mens    = vector_mens,
        prom_mensual   = prom_mensual,
+       max_mensual    = max_mensual,
+       min_mensual    = min_mensual,
        resumen_prom   = resumen_prom,
        nombres_resum  = nombres_resum,
        anual          = anual,
@@ -374,7 +444,15 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
 # escriben en Excel (seccion 8).
 
 # Serie diaria original (columnas FECHA, valor, Unidad)
-armar_serie_original <- function(serie, nombre_valor) {
+# En datos mensuales la fecha se muestra como columnas Año y Mes.
+armar_serie_original <- function(serie, nombre_valor, frecuencia = "diaria") {
+  if (frecuencia == "mensual") {
+    tabla <- data.frame(as.integer(format(serie$FECHA, "%Y")),
+                        as.integer(format(serie$FECHA, "%m")),
+                        serie$VALOR, serie$Unidad, stringsAsFactors = FALSE)
+    names(tabla) <- c("Año", "Mes", nombre_valor, "Unidad")
+    return(tabla)
+  }
   tabla <- serie
   names(tabla) <- c("FECHA", nombre_valor, "Unidad")
   tabla
@@ -382,7 +460,8 @@ armar_serie_original <- function(serie, nombre_valor) {
 
 # Serie diaria continua: todas las fechas entre la minima y la maxima de la
 # serie original. DIA, MES, YEAR y Hydro YEAR se calculan aqui como valores.
-armar_serie_continua <- function(serie, cfg, mes_inicio_hidro, hoja) {
+# En datos mensuales es una serie mensual (una fila por mes, sin columna DIA).
+armar_serie_continua <- function(serie, cfg, mes_inicio_hidro, hoja, frecuencia = "diaria") {
   fechas_validas <- serie$FECHA[!is.na(serie$FECHA)]
   if (length(fechas_validas) == 0) {
     stop("La pestana ", hoja, " no contiene fechas validas.")
@@ -390,12 +469,11 @@ armar_serie_continua <- function(serie, cfg, mes_inicio_hidro, hoja) {
 
   fecha_ini <- min(fechas_validas)
   fecha_fin <- max(fechas_validas)
-  n_dias <- as.integer(fecha_fin - fecha_ini) + 1L
-  if (n_dias > 1048575L) {
+  paso      <- if (frecuencia == "mensual") "month" else "day"
+  fechas    <- seq(fecha_ini, fecha_fin, by = paso)
+  if (length(fechas) > 1048575L) {
     stop("La serie continua de la pestana ", hoja, " supera el limite de filas de Excel.")
   }
-
-  fechas <- seq(fecha_ini, fecha_fin, by = "day")
   origen <- match(fechas, serie$FECHA)   # si hay fechas duplicadas se usa el primer registro
   mes    <- as.integer(format(fechas, "%m"))
   anio   <- as.integer(format(fechas, "%Y"))
@@ -413,7 +491,8 @@ armar_serie_continua <- function(serie, cfg, mes_inicio_hidro, hoja) {
                       Unidad = unidades,
                       stringsAsFactors = FALSE)
   names(tabla) <- c("FECHA", "DIA", "MES", "YEAR", "Hydro YEAR",
-                    paste(cfg$abrev, "diaria"), "Unidad")
+                    paste(cfg$abrev, if (frecuencia == "mensual") "mensual" else "diaria"), "Unidad")
+  if (frecuencia == "mensual") tabla$DIA <- NULL
   tabla
 }
 
@@ -440,6 +519,12 @@ armar_tablas_periodo <- function(res, cfg) {
   # Promedio mensual entre años
   t$promedio <- data.frame(MES = res$meses, VALOR = res$prom_mensual)
   names(t$promedio) <- c("MES", paste0(cfg$abrev, " promedio (", u, ")"))
+  # Datos mensuales (caudal): se agregan el maximo y el minimo de cada mes
+  if (res$frecuencia == "mensual") {
+    t$promedio[[3]] <- res$max_mensual
+    t$promedio[[4]] <- res$min_mensual
+    names(t$promedio)[3:4] <- paste0(cfg$abrev, c(" máximo (", " mínimo ("), u, ")")
+  }
 
   # Resumen bajo la tabla de promedios (anual y, si corresponde, semestres)
   t$resumen <- list(etiquetas = paste0(res$nombres_resum, " (", u, ")"),
@@ -534,9 +619,12 @@ escribir_info <- function(wb, hoja, info, col) {
 escribir_serie_original <- function(wb, hoja, tabla, col) {
   wb$add_data(sheet = hoja, x = tabla, start_col = col, start_row = 1)
   wb$add_font(sheet = hoja, dims = wb_dims(rows = 1, cols = col + 0:(ncol(tabla) - 1)), bold = TRUE)
-  wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = 2:(nrow(tabla) + 1), cols = col),
-                numfmt = "dd/mm/yyyy")
-  wb$set_col_widths(sheet = hoja, cols = col + 0:(ncol(tabla) - 1), widths = c(12, 20, 10))
+  if (inherits(tabla[[1]], "Date")) {   # en datos mensuales la fecha va en Año y Mes
+    wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = 2:(nrow(tabla) + 1), cols = col),
+                  numfmt = "dd/mm/yyyy")
+  }
+  wb$set_col_widths(sheet = hoja, cols = col + 0:(ncol(tabla) - 1),
+                    widths = if (ncol(tabla) == 4) c(8, 6, 22, 10) else c(12, 20, 10))
 }
 
 # Serie diaria continua (encabezado en la fila 1)
@@ -546,7 +634,7 @@ escribir_serie_continua <- function(wb, hoja, tabla, col) {
   wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = 2:(nrow(tabla) + 1), cols = col),
                 numfmt = "dd/mm/yyyy")
   wb$set_col_widths(sheet = hoja, cols = col + 0:(ncol(tabla) - 1),
-                    widths = c(12, 6, 6, 8, 12, 12, 10))
+                    widths = if (ncol(tabla) == 6) c(12, 6, 8, 12, 12, 10) else c(12, 6, 6, 8, 12, 12, 10))
 }
 
 # Escribe las tablas de un periodo (calendario o hidrologico) en las
@@ -566,11 +654,12 @@ escribir_periodo <- function(wb, hoja, res, tablas, cfg, pos) {
                     widths = c(ancho_year, rep(6, ncol(tablas$conteo) - 1)))
 
   # Escala de colores: 0 = rojo, 15 = amarillo, 31 = verde oscuro
+  # (datos mensuales: 0 = sin dato, rojo; 1 = con dato, verde oscuro)
   wb$add_conditional_formatting(sheet = hoja,
                                 dims = wb_dims(rows = 3:(n + 2), cols = pos$conteo + 1:(ncol(tablas$conteo) - 1)),
                                 type = "colorScale",
                                 style = c("#F8696B", "#FFEB84", "#006400"),
-                                rule = c(0, 15, 31))
+                                rule = if (res$frecuencia == "mensual") c(0, 0.5, 1) else c(0, 15, 31))
 
   # --- Cantidad de meses con informacion ---
   escribir_tabla(wb, hoja, tablas$meses, pos$meses,
@@ -605,6 +694,9 @@ escribir_periodo <- function(wb, hoja, res, tablas, cfg, pos) {
               bold = TRUE)
   wb$set_col_widths(sheet = hoja, cols = pos$promedio + 0:1,
                     widths = c(if (k > 1) 28 else 20, 16))
+  if (ncol(tablas$promedio) > 2) {
+    wb$set_col_widths(sheet = hoja, cols = pos$promedio + 2:3, widths = c(16, 16))
+  }
 
   # --- Series anuales y, a su derecha, sus promedios (un unico valor) ---
   ancho_total <- ncol(tablas$anual) + ncol(tablas$prom_anual)
@@ -683,6 +775,16 @@ na_como_vacio_en_lineas <- function(wb) {
   invisible(wb)
 }
 
+# En los graficos con leyenda (MAX/MIN/MEDIO) el nombre de cada serie se deja como
+# texto fijo, para que la leyenda no tome el encabezado completo de la tabla.
+leyenda_con_texto_fijo <- function(wb) {
+  con_leyenda <- grepl('<c:legendPos val="b"/>', wb$charts$chart, fixed = TRUE)
+  wb$charts$chart[con_leyenda] <- gsub(
+    '<c:tx><c:strRef><c:f>[^<]*</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>([^<]*)</c:v></c:pt></c:strCache></c:strRef></c:tx>',
+    '<c:tx><c:v>\\1</c:v></c:tx>', wb$charts$chart[con_leyenda])
+  invisible(wb)
+}
+
 # Filas que ocupa el grafico numero "i" de la columna de graficos (1, 2, 3...)
 filas_grafico <- function(i) {
   fila_ini <- 2 + (i - 1) * (alto_grafico + separacion_graficos)
@@ -703,11 +805,30 @@ graficar_periodo <- function(wb, hoja, res, tablas, cfg, pos, nombre_estacion) {
   datos <- wb_data(wb, sheet = hoja, dims = wb_dims(rows = 2:fila_fin, cols = pos$promedio + 0:1))
   datos$MES <- as.character(datos$MES)
   names(datos) <- c("MES", names(tablas$promedio)[2])   # evita diferencias de codificacion en "°C"
+  if (res$frecuencia == "mensual") {
+    # MAX (azul oscuro), MIN (celeste) y MEDIO (azul), con leyenda bajo los meses
+    datos <- wb_data(wb, sheet = hoja, dims = wb_dims(rows = 2:fila_fin, cols = pos$promedio + 0:3))
+    datos$MES <- as.character(datos$MES)
+    names(datos) <- c("MES", "MEDIO", "MAX", "MIN")
+    colores <- c(MAX = "#002060", MIN = "#00B0F0", MEDIO = cfg$color_grafico)
+    # datos conserva la clase wb_data: cada columna y es una serie enlazada a la hoja
+    g <- ms_linechart(data = datos, x = "MES", y = c("MAX", "MIN", "MEDIO"))
+    g <- chart_data_stroke(g, values = colores)
+    g <- chart_data_line_width(g, values = setNames(rep(1.5, 3), names(colores)))
+    g <- chart_data_symbol(g, values = setNames(rep("circle", 3), names(colores)))
+    g <- chart_data_size(g, values = setNames(rep(5, 3), names(colores)))
+    g <- chart_data_fill(g, values = colores)
+    g <- formatear_grafico(g, nombre_estacion,
+                           paste0(cfg$grafico_promedio_mensual, " (", u, ")"),
+                           limites_eje(c(res$prom_mensual, res$max_mensual, res$min_mensual)))
+    g <- chart_theme(g, legend_position = "b", legend_text = txt_ejes)
+  } else {
   g <- crear_grafico(datos, "MES", names(datos)[2], cfg$grafico_tipo, cfg$color_grafico,
                      marcadores = TRUE)
   g <- formatear_grafico(g, nombre_estacion,
                          paste0(cfg$grafico_promedio_mensual, " (", u, ")"),
                          limites_eje(res$prom_mensual))
+  }
   wb$add_mschart(sheet = hoja, dims = wb_dims(rows = filas_grafico(1), cols = cols_graficos),
                  graph = g)
 
@@ -732,10 +853,12 @@ graficar_periodo <- function(wb, hoja, res, tablas, cfg, pos, nombre_estacion) {
 }
 
 # Grafico de la serie diaria continua, con tamaño 22.44 x 4.72 pulgadas
-graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, nombre_estacion) {
+# En datos mensuales grafica la serie mensual continua con el mismo formato.
+graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, nombre_estacion,
+                                  frecuencia = "diaria") {
 
   # Columnas FECHA (primera) y valor diario dentro de la serie continua
-  nombre_y  <- paste(cfg$abrev, "diaria")
+  nombre_y  <- paste(cfg$abrev, if (frecuencia == "mensual") "mensual" else "diaria")
   col_valor <- col_serie + which(names(tabla) == nombre_y) - 1
   fila_fin  <- nrow(tabla) + 1
 
@@ -747,7 +870,7 @@ graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, 
     g <- chart_settings(g, grouping = "clustered", dir = "vertical", gap_width = 0)
   }
   g <- formatear_grafico(g, paste0(cfg$titulo_diario, " - ", nombre_estacion),
-                         paste0(cfg$nombre_grafico, " diaria (", cfg$unidad, ")"),
+                         paste0(cfg$nombre_grafico, if (frecuencia == "mensual") " mensual (" else " diaria (", cfg$unidad, ")"),
                          limites_eje(datos[[nombre_y]]))
   g <- chart_ax_x(g, rotation = -90, num_fmt = "mm/yyyy",
                   major_unit = 6, major_time_unit = "months",
@@ -902,7 +1025,10 @@ crear_criterios <- function(codigo, hojas) {
 # termina (1959/60 bajo 1960). Su ultimo año es el ultimo con datos.
 
 # Datos de una estacion para la pestaña Resumen
-datos_resumen_estacion <- function(hoja, nombre_estacion, datos, res_cal, res_hid) {
+# En datos mensuales, la tabla "dias" pasa a ser de meses con dato (escala 0-12).
+datos_resumen_estacion <- function(hoja, nombre_estacion, datos, res_cal, res_hid,
+                                   frecuencia = "diaria") {
+  conteo <- function(res) if (frecuencia == "mensual") res$n_meses else rowSums(res$conteo)
   validas <- datos$serie$FECHA[!is.na(datos$serie$FECHA) & !is.na(datos$serie$VALOR)]
   f <- range(validas)
   mes_anio <- function(x) paste0(as.integer(format(x, "%m")), "/", format(x, "%Y"))
@@ -913,8 +1039,8 @@ datos_resumen_estacion <- function(hoja, nombre_estacion, datos, res_cal, res_hi
        norte   = datos$info[5],
        altitud = datos$info[6],
        periodo = paste(mes_anio(f[1]), "-", mes_anio(f[2])),
-       cal = list(anios = res_cal$anios, dias = rowSums(res_cal$conteo), meses = res_cal$n_meses),
-       hid = list(anios = res_hid$anios, dias = rowSums(res_hid$conteo), meses = res_hid$n_meses))
+       cal = list(anios = res_cal$anios, dias = conteo(res_cal), meses = res_cal$n_meses),
+       hid = list(anios = res_hid$anios, dias = conteo(res_hid), meses = res_hid$n_meses))
 }
 
 # Matriz estaciones x años (0 donde la estacion no tiene datos)
@@ -936,10 +1062,10 @@ columna_numerica <- function(x) {
 }
 
 # Escribe una tabla estaciones x años con encabezados por decada.
-#   tipo = "dias"  -> escala de color de 0 a 366
+#   tipo = "dias"  -> escala de color de 0 a max_escala (366 dias; 12 meses en datos mensuales)
 #   tipo = "meses" -> semaforo; las celdas con 0 quedan vacias
 escribir_tabla_resumen <- function(wb, hoja, fila, col_etq, col_ini, etq_filas,
-                                   etq_anios, decadas, valores, titulo, tipo) {
+                                   etq_anios, decadas, valores, titulo, tipo, max_escala = 366) {
   n <- length(etq_filas)
   k <- length(etq_anios)
   f_hdr <- fila + 1
@@ -1006,7 +1132,7 @@ escribir_tabla_resumen <- function(wb, hoja, fila, col_etq, col_ini, etq_filas,
   if (tipo == "dias") {
     wb$add_conditional_formatting(sheet = hoja, dims = dims_valores, type = "colorScale",
                                   style = c("#F8696B", "#FFEB84", "#63BE7B"),
-                                  rule = c(0, 183, 366))
+                                  rule = c(0, max_escala / 2, max_escala))
   } else {
     wb$add_conditional_formatting(sheet = hoja, dims = dims_valores, type = "iconSet",
                                   rule = c(0, 7, 12),
@@ -1015,7 +1141,8 @@ escribir_tabla_resumen <- function(wb, hoja, fila, col_etq, col_ini, etq_filas,
 }
 
 # Arma y escribe toda la pestaña Resumen
-escribir_resumen <- function(wb, hoja, est) {
+escribir_resumen <- function(wb, hoja, est, frecuencia = "diaria") {
+  mensual <- frecuencia == "mensual"
   n  <- length(est)
   d  <- as.integer(mes_inicio_hidro > 1)   # desfase del año hidrologico
   ids     <- vapply(est, function(e) e$id,     character(1))
@@ -1080,10 +1207,14 @@ escribir_resumen <- function(wb, hoja, est) {
   wb$set_row_heights(sheet = hoja, rows = c(fila_cal, fila_hid), heights = 45)
 
   tablas <- list(
-    list(col_etq1, col_ini1, fila_cal, "calendario", "dias",  "Días con dato\nAño calendario"),
-    list(col_etq1, col_ini1, fila_hid, "hidrologico", "dias", "Días con dato\nAño hidrológico"),
-    list(col_etq2, col_ini2, fila_cal, "calendario", "meses", "Meses con dato\nAño calendario"),
-    list(col_etq2, col_ini2, fila_hid, "hidrologico", "meses", "Meses con dato\nAño hidrológico"))
+    list(col_etq1, col_ini1, fila_cal, "calendario", "dias",
+         if (mensual) "Meses con dato (escala)\nAño calendario" else "Días con dato\nAño calendario"),
+    list(col_etq1, col_ini1, fila_hid, "hidrologico", "dias",
+         if (mensual) "Meses con dato (escala)\nAño hidrológico" else "Días con dato\nAño hidrológico"),
+    list(col_etq2, col_ini2, fila_cal, "calendario", "meses",
+         if (mensual) "Meses con dato (semáforo)\nAño calendario" else "Meses con dato\nAño calendario"),
+    list(col_etq2, col_ini2, fila_hid, "hidrologico", "meses",
+         if (mensual) "Meses con dato (semáforo)\nAño hidrológico" else "Meses con dato\nAño hidrológico"))
   for (t in tablas) {
     hid <- t[[4]] == "hidrologico"
     escribir_tabla_resumen(
@@ -1092,7 +1223,7 @@ escribir_resumen <- function(wb, hoja, est) {
       decadas   = if (hid) dec_hid else dec_cal,
       valores   = matriz_resumen(est, if (hid) "hid" else "cal", if (t[[5]] == "dias") "dias" else "meses",
                                  if (hid) cols_hid else cols_cal),
-      titulo = t[[6]], tipo = t[[5]])
+      titulo = t[[6]], tipo = t[[5]], max_escala = if (mensual) 12 else 366)
   }
 
   # Leyenda del semaforo
@@ -1117,6 +1248,19 @@ procesar_archivo <- function(file_xlsx, codigo) {
   hojas         <- unname(wb_get_sheet_names(wb_in))
   df_estaciones <- wb_to_df(wb_in, sheet = "Estaciones")
 
+  # Verificacion automatica de la frecuencia (diaria o mensual)
+  frecuencia <- detectar_frecuencia(wb_in, intersect(df_estaciones$Pestana, hojas))
+  if (is.na(frecuencia)) {
+    stop("No se pudo determinar si ", basename(file_xlsx), " tiene datos diarios (columna FECHA) ",
+         "o mensuales (columnas Año y Mes).", call. = FALSE)
+  }
+  if (frecuencia != cfg$frecuencia) {
+    warning("La planilla ", basename(file_xlsx), " tiene datos ", frecuencia, "s pero ", codigo,
+            " esta configurada como ", cfg$frecuencia, ". Se usa la frecuencia detectada (",
+            frecuencia, ").", call. = FALSE)
+  }
+  message("  Frecuencia de los datos: ", frecuencia)
+
   dir_variable <- file.path(dir_outputs, codigo)
   if (!dir.exists(dir_variable)) dir.create(dir_variable, recursive = TRUE)
 
@@ -1136,7 +1280,7 @@ procesar_archivo <- function(file_xlsx, codigo) {
     }
 
     # --- Lectura ---
-    datos <- leer_estacion(wb_in, hoja, cfg)
+    datos <- leer_estacion(wb_in, hoja, cfg, frecuencia)
     if (is.null(datos)) {
       message("La pestana ", hoja, " no tiene datos.")
       next
@@ -1145,16 +1289,16 @@ procesar_archivo <- function(file_xlsx, codigo) {
     # --- Calculo ---
     res_cal <- calcular_periodo(datos$serie$FECHA, datos$serie$VALOR,
                                 mes_inicio = 1, agregacion = cfg$agregacion,
-                                hidrologico = FALSE)
+                                hidrologico = FALSE, frecuencia = frecuencia)
     res_hid <- calcular_periodo(datos$serie$FECHA, datos$serie$VALOR,
                                 mes_inicio = mes_inicio_hidro, agregacion = cfg$agregacion,
-                                hidrologico = TRUE)
+                                hidrologico = TRUE, frecuencia = frecuencia)
     estaciones_resumen[[length(estaciones_resumen) + 1]] <-
-      datos_resumen_estacion(hoja, nombre_estacion, datos, res_cal, res_hid)
+      datos_resumen_estacion(hoja, nombre_estacion, datos, res_cal, res_hid, frecuencia)
 
     # --- Armado de tablas y disposicion ---
-    tabla_orig <- armar_serie_original(datos$serie, datos$nombre_valor)
-    tabla_cont <- armar_serie_continua(datos$serie, cfg, mes_inicio_hidro, hoja)
+    tabla_orig <- armar_serie_original(datos$serie, datos$nombre_valor, frecuencia)
+    tabla_cont <- armar_serie_continua(datos$serie, cfg, mes_inicio_hidro, hoja, frecuencia)
     tablas_cal <- armar_tablas_periodo(res_cal, cfg)
     tablas_hid <- armar_tablas_periodo(res_hid, cfg)
     pos        <- disponer_hoja(tabla_orig, tabla_cont, tablas_cal, tablas_hid)
@@ -1172,12 +1316,13 @@ procesar_archivo <- function(file_xlsx, codigo) {
     graficar_periodo(wb, hoja, res_cal, tablas_cal, cfg, pos$cal, nombre_estacion)
     graficar_periodo(wb, hoja, res_hid, tablas_hid, cfg, pos$hid, nombre_estacion)
     graficar_serie_diaria(wb, hoja, cfg, tabla_cont, pos$continua, pos$grafico_diario,
-                          nombre_estacion)
+                          nombre_estacion, frecuencia)
   }
 
-  if (length(estaciones_resumen) > 0) escribir_resumen(wb, "Resumen", estaciones_resumen)
+  if (length(estaciones_resumen) > 0) escribir_resumen(wb, "Resumen", estaciones_resumen, frecuencia)
 
   na_como_vacio_en_lineas(wb)
+  leyenda_con_texto_fijo(wb)
 
   # Sobrescribe solo el archivo de esta variable. Si esta abierto en Excel,
   # Windows no permite reemplazarlo: se avisa con un mensaje claro.
@@ -1193,7 +1338,13 @@ procesar_archivo <- function(file_xlsx, codigo) {
   )
   message("Archivo generado: ", archivo_salida)
 
-  crear_criterios(codigo, hojas_resumen)
+  # La planilla de criterios (dias minimos, fechas a eliminar) esta pensada para datos
+  # diarios; para datos mensuales todavia no se genera.
+  if (frecuencia == "diaria") {
+    crear_criterios(codigo, hojas_resumen)
+  } else {
+    message("  Criterios_", codigo, ".xlsx no se genera para datos mensuales.")
+  }
 }
 
 # =====================================================================
