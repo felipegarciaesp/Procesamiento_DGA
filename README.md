@@ -109,6 +109,11 @@ Diferencias en los datos **mensuales**:
   valor y Unidad; sin columna DIA) y, a su derecha, un gráfico de línea de esa serie mensual continua (mismo formato que el gráfico diario). El valor anual es el promedio de los
   meses con dato (ignora `#N/A`) y el promedio anual es el promedio de esos años. El año
   hidrológico mantiene toda la lógica (incluidos los dos semestres).
+- **Máximo y mínimo mensual (solo caudal):** junto a la tabla de promedio mensual se agregan dos
+  columnas, "Q máximo" y "Q mínimo": el mayor y el menor valor registrado en cada mes del año
+  (todos los enero, todos los febrero, etc.). El gráfico de promedio mensual, en año calendario e
+  hidrológico, muestra las tres series con marcadores y una leyenda inferior: **MAX** (azul oscuro),
+  **MIN** (celeste) y **MEDIO** (azul).
 - **Pestaña "Resumen":** la primera tabla muestra **meses con dato por año** (escala de color con
   verde = 12) en lugar de días con dato (verde = 366). La segunda tabla (semáforo y su leyenda)
   se mantiene igual.

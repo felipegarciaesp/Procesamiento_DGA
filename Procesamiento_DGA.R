@@ -402,6 +402,11 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
   prom_mensual <- apply(mensual, 2, agregar, tipo = "promedio")
   resumen_prom <- sapply(grupos_meses, function(idx) agregar(prom_mensual[idx], agregacion))
 
+  # Maximo y minimo registrados en cada mes (todos los enero, todos los febrero, etc.)
+  extremo <- function(f) apply(mensual, 2, function(x) if (all(is.na(x))) NA_real_ else f(x, na.rm = TRUE))
+  max_mensual <- extremo(max)
+  min_mensual <- extremo(min)
+
   # Serie mensual en vector (una fila por mes)
   mes_vec     <- rep(orden, times = n)
   anio_vec    <- rep(anios, each = 12)
@@ -421,6 +426,8 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
        mensual        = mensual,
        vector_mens    = vector_mens,
        prom_mensual   = prom_mensual,
+       max_mensual    = max_mensual,
+       min_mensual    = min_mensual,
        resumen_prom   = resumen_prom,
        nombres_resum  = nombres_resum,
        anual          = anual,
@@ -512,6 +519,12 @@ armar_tablas_periodo <- function(res, cfg) {
   # Promedio mensual entre años
   t$promedio <- data.frame(MES = res$meses, VALOR = res$prom_mensual)
   names(t$promedio) <- c("MES", paste0(cfg$abrev, " promedio (", u, ")"))
+  # Datos mensuales (caudal): se agregan el maximo y el minimo de cada mes
+  if (res$frecuencia == "mensual") {
+    t$promedio[[3]] <- res$max_mensual
+    t$promedio[[4]] <- res$min_mensual
+    names(t$promedio)[3:4] <- paste0(cfg$abrev, c(" máximo (", " mínimo ("), u, ")")
+  }
 
   # Resumen bajo la tabla de promedios (anual y, si corresponde, semestres)
   t$resumen <- list(etiquetas = paste0(res$nombres_resum, " (", u, ")"),
@@ -681,6 +694,9 @@ escribir_periodo <- function(wb, hoja, res, tablas, cfg, pos) {
               bold = TRUE)
   wb$set_col_widths(sheet = hoja, cols = pos$promedio + 0:1,
                     widths = c(if (k > 1) 28 else 20, 16))
+  if (ncol(tablas$promedio) > 2) {
+    wb$set_col_widths(sheet = hoja, cols = pos$promedio + 2:3, widths = c(16, 16))
+  }
 
   # --- Series anuales y, a su derecha, sus promedios (un unico valor) ---
   ancho_total <- ncol(tablas$anual) + ncol(tablas$prom_anual)
@@ -759,6 +775,16 @@ na_como_vacio_en_lineas <- function(wb) {
   invisible(wb)
 }
 
+# En los graficos con leyenda (MAX/MIN/MEDIO) el nombre de cada serie se deja como
+# texto fijo, para que la leyenda no tome el encabezado completo de la tabla.
+leyenda_con_texto_fijo <- function(wb) {
+  con_leyenda <- grepl('<c:legendPos val="b"/>', wb$charts$chart, fixed = TRUE)
+  wb$charts$chart[con_leyenda] <- gsub(
+    '<c:tx><c:strRef><c:f>[^<]*</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>([^<]*)</c:v></c:pt></c:strCache></c:strRef></c:tx>',
+    '<c:tx><c:v>\\1</c:v></c:tx>', wb$charts$chart[con_leyenda])
+  invisible(wb)
+}
+
 # Filas que ocupa el grafico numero "i" de la columna de graficos (1, 2, 3...)
 filas_grafico <- function(i) {
   fila_ini <- 2 + (i - 1) * (alto_grafico + separacion_graficos)
@@ -779,11 +805,30 @@ graficar_periodo <- function(wb, hoja, res, tablas, cfg, pos, nombre_estacion) {
   datos <- wb_data(wb, sheet = hoja, dims = wb_dims(rows = 2:fila_fin, cols = pos$promedio + 0:1))
   datos$MES <- as.character(datos$MES)
   names(datos) <- c("MES", names(tablas$promedio)[2])   # evita diferencias de codificacion en "°C"
+  if (res$frecuencia == "mensual") {
+    # MAX (azul oscuro), MIN (celeste) y MEDIO (azul), con leyenda bajo los meses
+    datos <- wb_data(wb, sheet = hoja, dims = wb_dims(rows = 2:fila_fin, cols = pos$promedio + 0:3))
+    datos$MES <- as.character(datos$MES)
+    names(datos) <- c("MES", "MEDIO", "MAX", "MIN")
+    colores <- c(MAX = "#002060", MIN = "#00B0F0", MEDIO = cfg$color_grafico)
+    # datos conserva la clase wb_data: cada columna y es una serie enlazada a la hoja
+    g <- ms_linechart(data = datos, x = "MES", y = c("MAX", "MIN", "MEDIO"))
+    g <- chart_data_stroke(g, values = colores)
+    g <- chart_data_line_width(g, values = setNames(rep(1.5, 3), names(colores)))
+    g <- chart_data_symbol(g, values = setNames(rep("circle", 3), names(colores)))
+    g <- chart_data_size(g, values = setNames(rep(5, 3), names(colores)))
+    g <- chart_data_fill(g, values = colores)
+    g <- formatear_grafico(g, nombre_estacion,
+                           paste0(cfg$grafico_promedio_mensual, " (", u, ")"),
+                           limites_eje(c(res$prom_mensual, res$max_mensual, res$min_mensual)))
+    g <- chart_theme(g, legend_position = "b", legend_text = txt_ejes)
+  } else {
   g <- crear_grafico(datos, "MES", names(datos)[2], cfg$grafico_tipo, cfg$color_grafico,
                      marcadores = TRUE)
   g <- formatear_grafico(g, nombre_estacion,
                          paste0(cfg$grafico_promedio_mensual, " (", u, ")"),
                          limites_eje(res$prom_mensual))
+  }
   wb$add_mschart(sheet = hoja, dims = wb_dims(rows = filas_grafico(1), cols = cols_graficos),
                  graph = g)
 
@@ -1277,6 +1322,7 @@ procesar_archivo <- function(file_xlsx, codigo) {
   if (length(estaciones_resumen) > 0) escribir_resumen(wb, "Resumen", estaciones_resumen, frecuencia)
 
   na_como_vacio_en_lineas(wb)
+  leyenda_con_texto_fijo(wb)
 
   # Sobrescribe solo el archivo de esta variable. Si esta abierto en Excel,
   # Windows no permite reemplazarlo: se avisa con un mensaje claro.
