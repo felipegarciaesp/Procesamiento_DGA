@@ -110,8 +110,8 @@ if (!dir.exists(dir_outputs)) dir.create(dir_outputs, recursive = TRUE)
 #                              planilla (ver detectar_frecuencia); si no coincide,
 #                              avisa y usa la detectada.
 #
-# Variables mensuales: no tienen serie diaria ni grafico diario (grafico_diario
-# no se usa) y su Resumen cambia: la primera tabla muestra meses con dato (escala
+# Variables mensuales: no tienen serie diaria; grafico_diario y titulo_diario se aplican al
+# grafico de la serie mensual continua. Su Resumen cambia: la primera tabla muestra meses con dato (escala
 # 0-12) en vez de dias con dato, y la serie continua es mensual (sin columna DIA).
 config_variables <- list(
 
@@ -181,8 +181,8 @@ config_variables <- list(
                 abrev                    = "Q",
                 nombre_grafico           = "Caudal medio",
                 grafico_promedio_mensual = "Caudal medio mensual",
-                titulo_diario            = "Caudal medio mensual",   # no se usa (sin serie diaria)
-                grafico_diario           = "lineas",                 # no se usa (sin serie diaria)
+                titulo_diario            = "Caudal medio mensual",   # titulo del grafico de la serie mensual
+                grafico_diario           = "lineas",                 # titulo del grafico de la serie mensual
                 grafico_tipo             = "lineas",
                 color_grafico            = "#0070C0")    # azul
 )
@@ -557,7 +557,7 @@ disponer_periodo <- function(disp, tablas) {
 
 # Orden de los bloques en la pestaña, de izquierda a derecha.
 # Para reordenar los bloques basta con cambiar el orden de estas lineas.
-disponer_hoja <- function(tabla_orig, tabla_cont, tablas_cal, tablas_hid, frecuencia = "diaria") {
+disponer_hoja <- function(tabla_orig, tabla_cont, tablas_cal, tablas_hid) {
   disp <- nueva_disposicion(col_ini = 1)
   pos <- list()
   pos$info           <- reservar_columnas(disp, 2)    # rotulos + valores
@@ -565,7 +565,7 @@ disponer_hoja <- function(tabla_orig, tabla_cont, tablas_cal, tablas_hid, frecue
   pos$cal            <- disponer_periodo(disp, tablas_cal)
   pos$hid            <- disponer_periodo(disp, tablas_hid)
   pos$continua       <- reservar_columnas(disp, ncol(tabla_cont))
-  if (frecuencia == "diaria") pos$grafico_diario <- reservar_columnas(disp, ancho_grafico_diario)
+  pos$grafico_diario <- reservar_columnas(disp, ancho_grafico_diario)
   pos
 }
 
@@ -808,10 +808,12 @@ graficar_periodo <- function(wb, hoja, res, tablas, cfg, pos, nombre_estacion) {
 }
 
 # Grafico de la serie diaria continua, con tamaño 22.44 x 4.72 pulgadas
-graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, nombre_estacion) {
+# En datos mensuales grafica la serie mensual continua con el mismo formato.
+graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, nombre_estacion,
+                                  frecuencia = "diaria") {
 
   # Columnas FECHA (primera) y valor diario dentro de la serie continua
-  nombre_y  <- paste(cfg$abrev, "diaria")
+  nombre_y  <- paste(cfg$abrev, if (frecuencia == "mensual") "mensual" else "diaria")
   col_valor <- col_serie + which(names(tabla) == nombre_y) - 1
   fila_fin  <- nrow(tabla) + 1
 
@@ -823,7 +825,7 @@ graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, 
     g <- chart_settings(g, grouping = "clustered", dir = "vertical", gap_width = 0)
   }
   g <- formatear_grafico(g, paste0(cfg$titulo_diario, " - ", nombre_estacion),
-                         paste0(cfg$nombre_grafico, " diaria (", cfg$unidad, ")"),
+                         paste0(cfg$nombre_grafico, if (frecuencia == "mensual") " mensual (" else " diaria (", cfg$unidad, ")"),
                          limites_eje(datos[[nombre_y]]))
   g <- chart_ax_x(g, rotation = -90, num_fmt = "mm/yyyy",
                   major_unit = 6, major_time_unit = "months",
@@ -1254,7 +1256,7 @@ procesar_archivo <- function(file_xlsx, codigo) {
     tabla_cont <- armar_serie_continua(datos$serie, cfg, mes_inicio_hidro, hoja, frecuencia)
     tablas_cal <- armar_tablas_periodo(res_cal, cfg)
     tablas_hid <- armar_tablas_periodo(res_hid, cfg)
-    pos        <- disponer_hoja(tabla_orig, tabla_cont, tablas_cal, tablas_hid, frecuencia)
+    pos        <- disponer_hoja(tabla_orig, tabla_cont, tablas_cal, tablas_hid)
 
     # --- Escritura ---
     wb$add_worksheet(hoja)
@@ -1268,10 +1270,8 @@ procesar_archivo <- function(file_xlsx, codigo) {
     # --- Graficos ---
     graficar_periodo(wb, hoja, res_cal, tablas_cal, cfg, pos$cal, nombre_estacion)
     graficar_periodo(wb, hoja, res_hid, tablas_hid, cfg, pos$hid, nombre_estacion)
-    if (frecuencia == "diaria") {
-      graficar_serie_diaria(wb, hoja, cfg, tabla_cont, pos$continua, pos$grafico_diario,
-                            nombre_estacion)
-    }
+    graficar_serie_diaria(wb, hoja, cfg, tabla_cont, pos$continua, pos$grafico_diario,
+                          nombre_estacion, frecuencia)
   }
 
   if (length(estaciones_resumen) > 0) escribir_resumen(wb, "Resumen", estaciones_resumen, frecuencia)

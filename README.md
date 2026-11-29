@@ -106,7 +106,7 @@ Diferencias en los datos **mensuales**:
 - **Pestañas de estación:** el valor mensual es el dato original (no se suma ni se promedia).
   "Cantidad de registros por mes" solo contiene 0 o 1 (rojo = 0, verde = 1). La serie original
   muestra `Año` y `Mes`, la serie continua es mensual (columnas FECHA, MES, YEAR, Hydro YEAR,
-  valor y Unidad; sin columna DIA) y no hay gráfico diario. El valor anual es el promedio de los
+  valor y Unidad; sin columna DIA) y, a su derecha, un gráfico de línea de esa serie mensual continua (mismo formato que el gráfico diario). El valor anual es el promedio de los
   meses con dato (ignora `#N/A`) y el promedio anual es el promedio de esos años. El año
   hidrológico mantiene toda la lógica (incluidos los dos semestres).
 - **Pestaña "Resumen":** la primera tabla muestra **meses con dato por año** (escala de color con
@@ -123,7 +123,7 @@ Diferencias en los datos **mensuales**:
 | `TMAX` | Líneas con marcadores (mensual y anual); línea simple (diario) | Rojo |
 | `TMIN` | Líneas con marcadores (mensual y anual); línea simple (diario) | Azul |
 | `TMEDIA` | Líneas con marcadores (mensual y anual); línea simple (diario) | Verde |
-| `CAUDAL` | Líneas con marcadores (promedio mensual y anual); no tiene gráfico diario | Azul |
+| `CAUDAL` | Líneas con marcadores (promedio mensual y anual); serie mensual continua (línea simple) | Azul |
 
 Los marcadores tienen el mismo color de relleno y borde que la línea. Se aplica a los gráficos de promedio mensual, anuales y de la serie diaria. En los gráficos de líneas, cada `#N/A` se muestra como un salto (sin línea que una los puntos vecinos): el código activa en cada gráfico la opción de Excel "Mostrar #N/A como celda vacía", disponible en Excel 365 y 2019 en adelante. En versiones antiguas de Excel o en LibreOffice se unirían los puntos. Para
 cambiarlo, editar `grafico_tipo` y `color_grafico` en `config_variables`.
