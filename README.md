@@ -111,7 +111,8 @@ Diferencias en los datos **mensuales**:
   hidrológico mantiene toda la lógica (incluidos los dos semestres).
 - **Máximo y mínimo mensual (solo caudal):** junto a la tabla de promedio mensual se agregan dos
   columnas, "Q máximo" y "Q mínimo": el mayor y el menor valor registrado en cada mes del año
-  (todos los enero, todos los febrero, etc.). El gráfico de promedio mensual, en año calendario e
+  (todos los enero, todos los febrero, etc.). Bajo ellas, en la misma fila del "Promedio anual", se calcula el promedio de
+  los 12 máximos y de los 12 mínimos (en año hidrológico, también por semestre). El gráfico de promedio mensual, en año calendario e
   hidrológico, muestra las tres series con marcadores y una leyenda inferior: **MAX** (azul oscuro),
   **MIN** (celeste) y **MEDIO** (azul).
 - **Pestaña "Resumen":** la primera tabla muestra **meses con dato por año** (escala de color con
