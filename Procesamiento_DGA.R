@@ -954,9 +954,14 @@ graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, 
 #      -> 1979/80 a 2026/27. En general, se incluyen los años hidrologicos que
 #      contienen algun mes del periodo; si mes_inicio_hidro = 1 no hay desfase.
 #
+# Datos mensuales (caudal): no llevan "Dias minimos" ni "Meses a aplicar"; el resto de
+# las columnas se corre a la izquierda (A, B, D=Meses minimos, E=Meses obligatorios,
+# G=Fechas a eliminar, H:I=Rango, J=Comentario). En "Fechas a eliminar" y en los rangos
+# basta una fecha cualquiera dentro del mes (cada dato es un mes completo).
+#
 # Si Criterios_<VARIABLE>.xlsx ya existe NO se sobrescribe, para no perder lo
 # que el usuario haya ingresado. Para regenerarlo, borrar el archivo.
-crear_criterios <- function(codigo, hojas) {
+crear_criterios <- function(codigo, hojas, frecuencia = "diaria") {
 
   archivo <- paste0("Criterios_", codigo, ".xlsx")
   ruta    <- file.path(dir_outputs, codigo, archivo)
@@ -966,18 +971,29 @@ crear_criterios <- function(codigo, hojas) {
     return(invisible(NULL))
   }
 
-  encabezados <- c(A = "Año inicio",
-                   B = "Año fin",
-                   D = "Dias minimos",
-                   E = "Meses a aplicar",
-                   F = "Meses minimos para anual",
-                   G = "Meses obligatorios para anual",
-                   I = "Fechas a eliminar",
-                   J = "Rango: inicio",
-                   K = "Rango: fin",
-                   L = "Comentario")
-  columnas <- match(names(encabezados), LETTERS)
-  anchos   <- c(12, 12, 3, 14, 17, 26, 30, 3, 18, 15, 15, 45)
+  # Cada columna: encabezado, ancho y validacion. En datos mensuales no existen
+  # "Dias minimos" ni "Meses a aplicar", y las demas columnas se corren a la izquierda.
+  # Las columnas "separador" son vacias (ancho 3). tipo: anio, dias, mes, nmeses, fecha, texto.
+  cols_def <- list(
+    list("Año inicio", 12, "anio"),
+    list("Año fin", 12, "anio"),
+    list(NULL, 3, "sep"),
+    list("Dias minimos", 14, "dias"),
+    list("Meses a aplicar", 17, "mes"),
+    list("Meses minimos para anual", 26, "nmeses"),
+    list("Meses obligatorios para anual", 30, "mes"),
+    list(NULL, 3, "sep"),
+    list("Fechas a eliminar", 18, "fecha"),
+    list("Rango: inicio", 15, "fecha"),
+    list("Rango: fin", 15, "fecha"),
+    list("Comentario", 45, "texto"))
+  if (frecuencia == "mensual") {
+    cols_def <- cols_def[-(4:5)]
+  }
+  tipos     <- vapply(cols_def, function(x) x[[3]], "")
+  anchos    <- vapply(cols_def, function(x) as.numeric(x[[2]]), 0)
+  hay_texto <- !vapply(cols_def, function(x) is.null(x[[1]]), TRUE)
+  columnas  <- which(hay_texto)
   filas_validacion <- 2:1001
 
   validar_entero <- function(wb, hoja, filas, col, minimo, maximo, titulo, mensaje) {
@@ -990,29 +1006,31 @@ crear_criterios <- function(codigo, hojas) {
   wb <- wb_workbook()
   for (hoja in hojas) {
     wb$add_worksheet(hoja)
-    for (k in seq_along(encabezados)) {
-      wb$add_data(sheet = hoja, x = encabezados[[k]], start_col = columnas[k],
+    for (k in columnas) {
+      wb$add_data(sheet = hoja, x = cols_def[[k]][[1]], start_col = k,
                   start_row = 1, col_names = FALSE)
     }
     wb$add_font(sheet = hoja, dims = wb_dims(rows = 1, cols = columnas), bold = TRUE)
     wb$add_cell_style(sheet = hoja, dims = wb_dims(rows = 1, cols = columnas),
                       horizontal = "center", wrap_text = TRUE)
-    wb$set_col_widths(sheet = hoja, cols = 1:12, widths = anchos)
-    wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = filas_validacion, cols = 9:11),
+    wb$set_col_widths(sheet = hoja, cols = seq_along(cols_def), widths = anchos)
+    wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = filas_validacion, cols = which(tipos == "fecha")),
                   numfmt = "dd/mm/yyyy")
     wb$freeze_pane(sheet = hoja, first_row = TRUE)
 
     # Validaciones de entrada
-    validar_entero(wb, hoja, 2, 1:2, 1800, 2200, "Año no valido",
+    validar_entero(wb, hoja, 2, which(tipos == "anio"), 1800, 2200, "Año no valido",
                    "Ingrese un año de 4 digitos (por ejemplo, 1980).")
-    validar_entero(wb, hoja, 2, 4, 1, 31, "Valor no valido",
-                   "Ingrese un numero entero de dias (1 a 31).")
-    validar_entero(wb, hoja, filas_validacion, 5, 1, 12, "Mes no valido",
-                   "Ingrese el numero de mes (1 a 12).")
-    validar_entero(wb, hoja, 2, 6, 1, 12, "Valor no valido",
+    if (any(tipos == "dias")) {
+      validar_entero(wb, hoja, 2, which(tipos == "dias"), 1, 31, "Valor no valido",
+                     "Ingrese un numero entero de dias (1 a 31).")
+    }
+    for (col in which(tipos == "mes")) {
+      validar_entero(wb, hoja, filas_validacion, col, 1, 12, "Mes no valido",
+                     "Ingrese el numero de mes (1 a 12).")
+    }
+    validar_entero(wb, hoja, 2, which(tipos == "nmeses"), 1, 12, "Valor no valido",
                    "Ingrese un numero entero de meses (1 a 12).")
-    validar_entero(wb, hoja, filas_validacion, 7, 1, 12, "Mes no valido",
-                   "Ingrese el numero de mes (1 a 12).")
   }
 
   tryCatch(
@@ -1354,13 +1372,7 @@ procesar_archivo <- function(file_xlsx, codigo) {
   )
   message("Archivo generado: ", archivo_salida)
 
-  # La planilla de criterios (dias minimos, fechas a eliminar) esta pensada para datos
-  # diarios; para datos mensuales todavia no se genera.
-  if (frecuencia == "diaria") {
-    crear_criterios(codigo, hojas_resumen)
-  } else {
-    message("  Criterios_", codigo, ".xlsx no se genera para datos mensuales.")
-  }
+  crear_criterios(codigo, hojas_resumen, frecuencia)
 }
 
 # =====================================================================
