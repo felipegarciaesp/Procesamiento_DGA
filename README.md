@@ -21,7 +21,7 @@ Cómo funciona la carpeta `Outputs`:
 - La carpeta **no se borra** al ejecutar el código; se crea solo si no existe.
 - Cada variable tiene su **propia subcarpeta** dentro de `Outputs` con el nombre de
   la variable, y ahí se guardan sus dos archivos: `Outputs\PP\Resumen_PP.xlsx` y
-  `Outputs\PP\Criterios_PP.xlsx`; igual para `TMEDIA`, `TMAX`, `TMIN` y `CAUDAL` (para `CAUDAL` solo se genera el Resumen, ver más abajo).
+  `Outputs\PP\Criterios_PP.xlsx`; igual para `TMEDIA`, `TMAX`, `TMIN` y `CAUDAL`.
 - Cada variable del vector genera o **sobrescribe** su `Resumen_<VARIABLE>.xlsx`.
   (`Criterios_<VARIABLE>.xlsx` nunca se sobrescribe, ver "Planilla de criterios").
 - Los archivos de las variables que **no** están en el vector **no se tocan**:
@@ -118,8 +118,8 @@ Diferencias en los datos **mensuales**:
 - **Pestaña "Resumen":** la primera tabla muestra **meses con dato por año** (escala de color con
   verde = 12) en lugar de días con dato (verde = 366). La segunda tabla (semáforo y su leyenda)
   se mantiene igual.
-- **Criterios:** por ahora no se genera `Criterios_CAUDAL.xlsx` (sus filtros, como "Dias minimos",
-  están pensados para datos diarios).
+- **Criterios:** sí se genera `Criterios_CAUDAL.xlsx`, sin las columnas "Dias minimos" ni "Meses a
+  aplicar" (ver "Planilla de criterios").
 
 ### Gráficos por variable
 
@@ -201,6 +201,12 @@ borrar el archivo y volver a ejecutar.
 | I | Fechas a eliminar | Fechas puntuales (dd/mm/yyyy), una por fila. |
 | J, K | Rango: inicio / Rango: fin | Periodo a eliminar (inclusive). |
 | L | Comentario | Motivo de la eliminación, para mantener la trazabilidad. |
+
+**Datos mensuales (`Criterios_CAUDAL.xlsx`):** no tiene "Dias minimos" ni "Meses a aplicar"
+(cada dato ya es un mes completo). Las demás columnas se corren a la izquierda: A y B (años),
+D = Meses minimos para anual, E = Meses obligatorios para anual, G = Fechas a eliminar,
+H e I = Rango inicio y fin, J = Comentario. En las fechas y rangos basta una fecha
+cualquiera dentro del mes que se quiere eliminar.
 
 Cómo completarla:
 
