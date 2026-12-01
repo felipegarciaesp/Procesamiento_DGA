@@ -406,6 +406,9 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
   extremo <- function(f) apply(mensual, 2, function(x) if (all(is.na(x))) NA_real_ else f(x, na.rm = TRUE))
   max_mensual <- extremo(max)
   min_mensual <- extremo(min)
+  # Promedio anual (y de los semestres, si corresponde) de los maximos y minimos mensuales
+  resumen_max <- sapply(grupos_meses, function(idx) agregar(max_mensual[idx], "promedio"))
+  resumen_min <- sapply(grupos_meses, function(idx) agregar(min_mensual[idx], "promedio"))
 
   # Serie mensual en vector (una fila por mes)
   mes_vec     <- rep(orden, times = n)
@@ -428,6 +431,8 @@ calcular_periodo <- function(fechas, valores, mes_inicio, agregacion, hidrologic
        prom_mensual   = prom_mensual,
        max_mensual    = max_mensual,
        min_mensual    = min_mensual,
+       resumen_max    = resumen_max,
+       resumen_min    = resumen_min,
        resumen_prom   = resumen_prom,
        nombres_resum  = nombres_resum,
        anual          = anual,
@@ -528,7 +533,9 @@ armar_tablas_periodo <- function(res, cfg) {
 
   # Resumen bajo la tabla de promedios (anual y, si corresponde, semestres)
   t$resumen <- list(etiquetas = paste0(res$nombres_resum, " (", u, ")"),
-                    valores   = res$resumen_prom)
+                    valores   = res$resumen_prom,
+                    max       = res$resumen_max,
+                    min       = res$resumen_min)
 
   # Series anuales y sus promedios (estos van a la derecha de la tabla anual)
   t$anual <- data.frame(res$etiquetas, res$anual)
@@ -689,8 +696,17 @@ escribir_periodo <- function(wb, hoja, res, tablas, cfg, pos) {
   wb$add_data(sheet = hoja, x = tablas$resumen$valores,
               start_col = pos$promedio + 1, start_row = fila_resumen, col_names = FALSE,
               na = na_strings())
+  n_col_prom <- ncol(tablas$promedio)
+  if (n_col_prom > 2) {
+    wb$add_data(sheet = hoja, x = tablas$resumen$max,
+                start_col = pos$promedio + 2, start_row = fila_resumen, col_names = FALSE,
+                na = na_strings())
+    wb$add_data(sheet = hoja, x = tablas$resumen$min,
+                start_col = pos$promedio + 3, start_row = fila_resumen, col_names = FALSE,
+                na = na_strings())
+  }
   wb$add_font(sheet = hoja,
-              dims = wb_dims(rows = fila_resumen + 0:(k - 1), cols = pos$promedio + 0:1),
+              dims = wb_dims(rows = fila_resumen + 0:(k - 1), cols = pos$promedio + 0:(n_col_prom - 1)),
               bold = TRUE)
   wb$set_col_widths(sheet = hoja, cols = pos$promedio + 0:1,
                     widths = c(if (k > 1) 28 else 20, 16))
