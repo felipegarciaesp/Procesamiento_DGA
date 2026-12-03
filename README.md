@@ -1,6 +1,23 @@
 # Procesamiento_DGA
 Codigo para procesar los datos de estaciones DGA. Este codigo toma como inputs los outputs del codigo Datos_DGA
 
+## Archivos y flujo de trabajo
+
+| Archivo | Para qué sirve |
+|---|---|
+| `Procesamiento_DGA.R` | Genera `Outputs\<VARIABLE>\Resumen_<VARIABLE>.xlsx` (datos tal cual) y `Criterios_<VARIABLE>.xlsx`. |
+| `Filtrado_DGA.R` | Aplica los criterios y genera `Outputs_Filtrado\<VARIABLE>\Resumen_<VARIABLE>.xlsx` (mismas tablas y gráficos, con los datos filtrados). |
+| `funciones_DGA.R` | Funciones y configuración comunes. No se ejecuta solo: lo cargan los otros dos con `source()`. Los tres archivos deben estar en la misma carpeta. |
+
+Orden de uso: **1)** ejecutar `Procesamiento_DGA.R`; **2)** completar
+`Criterios_<VARIABLE>.xlsx` revisando los gráficos del Resumen; **3)** ejecutar `Filtrado_DGA.R`.
+`Filtrado_DGA.R` solo necesita `Inputs` y los `Criterios_<VARIABLE>.xlsx`.
+
+**La configuración compartida** (`mes_inicio_hidro`, `mes_fin_hidro`, `anio_inicio_resumen`,
+`anio_fin_resumen`) está en la sección 1 de `funciones_DGA.R`, para que ambos códigos usen
+siempre los mismos valores. `variables_a_procesar` y `setwd()` están al inicio de cada script
+(el directorio de trabajo hay que fijarlo en ambos).
+
 ## ⚠️ Importante: variables a procesar y carpeta Outputs
 
 Al inicio del script está el vector `variables_a_procesar`:
@@ -45,10 +62,11 @@ Por lo tanto:
 
 ## Estructura del código
 
-El script `Procesamiento_DGA.R` está organizado en secciones:
+El archivo `funciones_DGA.R` está organizado en secciones:
 
-1. **Configuración del usuario**: año hidrológico (`mes_inicio_hidro`, `mes_fin_hidro`)
-   y variables a procesar (`variables_a_procesar`, ver sección "Importante").
+1. **Configuración compartida**: año hidrológico (`mes_inicio_hidro`, `mes_fin_hidro`)
+   y años de las tablas del Resumen. Las variables a procesar (`variables_a_procesar`,
+   ver sección "Importante") se definen al inicio de cada script.
 2. **Configuración por variable** (`config_variables`): para cada variable se
    define cómo reconocer su planilla en `Inputs`, la columna de valores, el tipo
    de agregación (`"suma"` o `"promedio"`), la unidad y los rótulos de tablas y
@@ -183,8 +201,8 @@ Notas:
 Junto a cada `Resumen_<VARIABLE>.xlsx` se genera `Criterios_<VARIABLE>.xlsx`
 (por ejemplo, `Criterios_PP.xlsx`) con una pestaña por estación, igual a las de
 Resumen (si una estación no aparece en Resumen, tampoco en Criterios). El
-usuario la completa tras revisar los resultados y un código posterior (aún sin
-nombre) la usará junto con Resumen para generar la planilla filtrada.
+usuario la completa tras revisar los resultados y `Filtrado_DGA.R` la usa
+(junto con `Inputs`) para generar el Resumen filtrado.
 
 **Importante: el archivo no se sobrescribe.** Si `Criterios_PP.xlsx` ya existe,
 el código lo deja tal cual para no perder lo que el usuario ya ingresó. Para
@@ -277,3 +295,24 @@ Las tablas se construyen desde **1982 hasta 2018**.
 - Si la planilla de entrada solo trae filas cuando hay dato, el rango de años coincide con el período completo de las fechas de la planilla.
 - Los años del inicio o del final de la serie que solo tengan valores vacíos no aparecen en las tablas.
 - Si una estación no tiene ningún valor válido, el código se detiene con el mensaje "La serie no tiene valores validos."
+
+## Filtrado_DGA.R
+
+Lee `Outputs\<VARIABLE>\Criterios_<VARIABLE>.xlsx` y escribe en
+`Outputs_Filtrado\<VARIABLE>\Resumen_<VARIABLE>.xlsx` (no genera Criterios). Igual que
+Procesamiento, solo procesa las variables de su vector `variables_a_procesar`.
+
+- Orden del filtro por estación: (1) fechas y rangos eliminados pasan a `#N/A`; (2) en datos
+  diarios, se descartan los meses de "Meses a aplicar" con menos días con dato que "Dias
+  minimos"; (3) se recorta al periodo Año inicio - Año fin; (4) se aplican los criterios anuales.
+- **Periodo:** la serie original, la serie continua, el Resumen y el año calendario usan de enero
+  del año inicial a diciembre del final. El año hidrológico usa los años hidrológicos completos
+  que los contienen (1980-2026 -> 1979/80 a 2026/27), por lo que se calcula con una serie
+  ligeramente más amplia. Años vacíos = toda la serie.
+- **Criterios anuales** ("Meses minimos" y "Meses obligatorios"): valen igual para el año
+  calendario y el hidrológico. En los semestres del año hidrológico solo se exigen los meses
+  obligatorios que caen dentro del semestre; el mínimo de meses no se aplica a los semestres.
+- **Datos mensuales (caudal):** una fecha o rango eliminado descarta los meses completos que toca.
+- Estación sin criterios (o sin pestaña en Criterios): se procesa sin filtro. Si falta el archivo
+  `Criterios_<VARIABLE>.xlsx`, esa variable se omite con una advertencia.
+- Por estación se informa en consola cuántos datos se eliminaron y cuántos meses se descartaron.
