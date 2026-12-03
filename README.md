@@ -6,7 +6,7 @@ Codigo para procesar los datos de estaciones DGA. Este codigo toma como inputs l
 | Archivo | Para qué sirve |
 |---|---|
 | `Procesamiento_DGA.R` | Genera `Outputs\<VARIABLE>\Resumen_<VARIABLE>.xlsx` (datos tal cual) y `Criterios_<VARIABLE>.xlsx`. |
-| `Filtrado_DGA.R` | Aplica los criterios y genera `Outputs_Filtrado\<VARIABLE>\Resumen_<VARIABLE>.xlsx` (mismas tablas y gráficos, con los datos filtrados). |
+| `Filtrado_DGA.R` | Aplica los criterios y genera `Outputs_Filtrado\<VARIABLE>\Resumen_<VARIABLE>_Filtrado.xlsx` (mismas tablas y gráficos, con los datos filtrados). |
 | `funciones_DGA.R` | Funciones y configuración comunes. No se ejecuta solo: lo cargan los otros dos con `source()`. Los tres archivos deben estar en la misma carpeta. |
 
 Orden de uso: **1)** ejecutar `Procesamiento_DGA.R`; **2)** completar
@@ -247,12 +247,10 @@ Reglas para el código que use esta planilla:
    del año hidrológico solo se exigen los meses obligatorios que caen en el semestre y no
    se aplica el mínimo (detalle y ejemplo en la sección "Filtrado_DGA.R").
 4. **Periodo de análisis y año hidrológico:** al indicar los años X e Y se
-   entiende que se quiere analizar desde enero de X hasta diciembre de Y. Para
-   el año hidrológico se toman entonces todos los años hidrológicos que
-   contienen esos meses: el primero es X-1/X y el último Y/Y+1. Ejemplo con
-   ABR-MAR: el periodo 1980-2026 se analiza como 1979/80 a 2026/27 (enero de
-   1980 pertenece al año hidrológico 1979/80 y diciembre de 2026 al 2026/27).
-   Si el año hidrológico comenzara en enero, no habría desfase.
+   entiende que se quiere analizar desde enero de X hasta diciembre de Y. El
+   mismo periodo se usa para el año hidrológico, así que los años hidrológicos de los extremos
+   pueden quedar incompletos. Ejemplo con ABR-MAR: el periodo 1980-2026 se muestra como 1979/80
+   a 2026/27, pero 1979/80 solo tiene ENE-MAR 1980 y 2026/27 solo ABR-DIC 2026.
 
 ## Supuestos de funcionamiento
 
@@ -301,16 +299,18 @@ Las tablas se construyen desde **1982 hasta 2018**.
 ## Filtrado_DGA.R
 
 Lee `Outputs\<VARIABLE>\Criterios_<VARIABLE>.xlsx` y escribe en
-`Outputs_Filtrado\<VARIABLE>\Resumen_<VARIABLE>.xlsx` (no genera Criterios). Igual que
+`Outputs_Filtrado\<VARIABLE>\Resumen_<VARIABLE>_Filtrado.xlsx` (no genera Criterios). Igual que
 Procesamiento, solo procesa las variables de su vector `variables_a_procesar`.
 
 - Orden del filtro por estación: (1) fechas y rangos eliminados pasan a `#N/A`; (2) en datos
   diarios, se descartan los meses de "Meses a aplicar" con menos días con dato que "Dias
   minimos"; (3) se recorta al periodo Año inicio - Año fin; (4) se aplican los criterios anuales.
-- **Periodo:** la serie original, la serie continua, el Resumen y el año calendario usan de enero
-  del año inicial a diciembre del final. El año hidrológico usa los años hidrológicos completos
-  que los contienen (1980-2026 -> 1979/80 a 2026/27), por lo que se calcula con una serie
-  ligeramente más amplia. Años vacíos = toda la serie.
+- **Periodo:** de enero del año inicial a diciembre del final, igual para todo lo que muestra el
+  archivo (serie original, serie continua, año calendario, año hidrológico y Resumen), de modo que
+  todo es consistente con el vector de datos filtrados. Por eso el primer año hidrológico puede
+  quedar incompleto: con 1980 y ABR-MAR, el 1979/80 no tiene ABR-DIC 1979 (esos meses quedan sin
+  datos y los valores anuales que los necesiten se calculan con los meses disponibles, salvo
+  que los criterios anuales lo impidan). Años vacíos = toda la serie.
 - **Criterios anuales** ("Meses minimos" y "Meses obligatorios"): valen igual para el año
   calendario y el hidrológico. Si no se cumplen, el valor anual queda `#N/A` y el promedio
   anual lo ignora. En el año hidrológico se calculan tres valores (año completo, semestre 1 y

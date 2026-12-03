@@ -4,7 +4,7 @@
 # Aplica los criterios ingresados por el usuario en
 #     Outputs\<VARIABLE>\Criterios_<VARIABLE>.xlsx
 # (planilla creada por Procesamiento_DGA.R) y genera
-#     Outputs_Filtrado\<VARIABLE>\Resumen_<VARIABLE>.xlsx
+#     Outputs_Filtrado\<VARIABLE>\Resumen_<VARIABLE>_Filtrado.xlsx
 # con exactamente las mismas tablas y graficos que el Resumen sin filtrar.
 #
 # Orden de uso:
@@ -24,10 +24,10 @@
 #      se descartan TODOS los datos del mes. (Si "Meses a aplicar" esta vacio,
 #      este filtro no se aplica.)
 #   3. Se recorta al periodo "Año inicio" - "Año fin" (vacio = toda la serie).
-#      Año calendario: de enero del año inicial a diciembre del final. Año
-#      hidrologico: los años hidrologicos completos que contienen algun mes de
-#      ese periodo (con ABR-MAR, 1980-2026 -> 1979/80 a 2026/27). La serie
-#      original, la serie continua y el Resumen usan el periodo calendario.
+#      Es de enero del año inicial a diciembre del final, y es el mismo para
+#      TODO lo que se muestra (serie original, continua, año calendario, año
+#      hidrologico y Resumen). Por eso el primer año hidrologico puede quedar
+#      incompleto (ej.: 1980 con ABR-MAR -> 1979/80 sin ABR-DIC 1979).
 #   4. Criterios anuales ("Meses minimos" y "Meses obligatorios"): se evaluan
 #      sobre los meses que quedan validos y valen igual para el año calendario
 #      y el hidrologico. En los semestres del año hidrologico solo se exigen
@@ -172,13 +172,10 @@ filtrar_estacion <- function(hoja, datos, frecuencia, crit) {
   tiene_ini <- !is.na(crit$anio_ini); tiene_fin <- !is.na(crit$anio_fin)
   desde_cal <- if (tiene_ini) dia1(crit$anio_ini, 1) else as.Date(-Inf)
   hasta_cal <- if (tiene_fin) dia1(crit$anio_fin + 1, 1) - 1 else as.Date(Inf)
-  desfase   <- as.integer(mes_inicio_hidro > 1)
-  desde_hid <- if (tiene_ini) dia1(crit$anio_ini - desfase, mes_inicio_hidro) else as.Date(-Inf)
-  hasta_hid <- if (tiene_fin) dia1(crit$anio_fin + 1, mes_inicio_hidro) - 1 else as.Date(Inf)
 
   en_rango <- function(d, a, b) !is.na(d) & d >= a & d <= b
   serie_cal <- serie[en_rango(serie$FECHA, desde_cal, hasta_cal), , drop = FALSE]
-  serie_hid <- serie[en_rango(serie$FECHA, desde_hid, hasta_hid), , drop = FALSE]
+  serie_hid <- serie_cal   # el año hidrologico usa la misma serie filtrada que se muestra
 
   message("  ", hoja, ": ", n_borrados, " datos eliminados",
           if (frecuencia == "diaria") paste0(", ", n_meses_desc, " meses descartados por dias minimos"),

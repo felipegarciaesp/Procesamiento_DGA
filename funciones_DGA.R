@@ -930,10 +930,9 @@ graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, 
 #      queden validos despues del paso 1, y se aplican igual al año calendario
 #      y al año hidrologico (en este ultimo, los meses son los del año hidrologico).
 #   4. Periodo de analisis (A y B): corresponde a enero del año de inicio hasta
-#      diciembre del año final. Para el año hidrologico (con el ejemplo ABR-MAR),
-#      el primer año hidrologico es X-1/X y el ultimo es Y/Y+1; ej.: 1980-2026
-#      -> 1979/80 a 2026/27. En general, se incluyen los años hidrologicos que
-#      contienen algun mes del periodo; si mes_inicio_hidro = 1 no hay desfase.
+#      diciembre del año final, y es el mismo para todo lo que se muestra. El
+#      año hidrologico de los extremos puede quedar incompleto (ej. ABR-MAR,
+#      1980-2026: 1979/80 solo tiene ENE-MAR 1980).
 #
 # Datos mensuales (caudal): no llevan "Dias minimos" ni "Meses a aplicar"; el resto de
 # las columnas se corre a la izquierda (A, B, D=Meses minimos, E=Meses obligatorios,
@@ -1377,7 +1376,7 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
 
   # Sobrescribe solo el archivo de esta variable. Si esta abierto en Excel,
   # Windows no permite reemplazarlo: se avisa con un mensaje claro.
-  archivo_salida <- paste0("Resumen_", codigo, ".xlsx")
+  archivo_salida <- paste0("Resumen_", codigo, if (is.null(filtro)) "" else "_Filtrado", ".xlsx")
   ruta_salida    <- file.path(dir_variable, archivo_salida)
   tryCatch(
     wb$save(ruta_salida, overwrite = TRUE),
