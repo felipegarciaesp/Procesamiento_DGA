@@ -243,7 +243,9 @@ Reglas para el código que use esta planilla:
    quedan 18 días, el mes se descarta con un mínimo de 20).
 2. Un dato eliminado queda como faltante (`#N/A`), no como 0.
 3. Los criterios del valor anual (F y G) se aplican igual al año calendario y
-   al hidrológico, sobre los meses que queden válidos tras el paso 1.
+   al hidrológico, sobre los meses que queden válidos tras el paso 1. En los semestres
+   del año hidrológico solo se exigen los meses obligatorios que caen en el semestre y no
+   se aplica el mínimo (detalle y ejemplo en la sección "Filtrado_DGA.R").
 4. **Periodo de análisis y año hidrológico:** al indicar los años X e Y se
    entiende que se quiere analizar desde enero de X hasta diciembre de Y. Para
    el año hidrológico se toman entonces todos los años hidrológicos que
@@ -310,8 +312,17 @@ Procesamiento, solo procesa las variables de su vector `variables_a_procesar`.
   que los contienen (1980-2026 -> 1979/80 a 2026/27), por lo que se calcula con una serie
   ligeramente más amplia. Años vacíos = toda la serie.
 - **Criterios anuales** ("Meses minimos" y "Meses obligatorios"): valen igual para el año
-  calendario y el hidrológico. En los semestres del año hidrológico solo se exigen los meses
-  obligatorios que caen dentro del semestre; el mínimo de meses no se aplica a los semestres.
+  calendario y el hidrológico. Si no se cumplen, el valor anual queda `#N/A` y el promedio
+  anual lo ignora. En el año hidrológico se calculan tres valores (año completo, semestre 1 y
+  semestre 2) y cada uno se evalúa por separado:
+  - **Año completo:** se aplican ambos criterios (mínimo de meses y meses obligatorios).
+  - **Semestres:** solo se exigen los meses obligatorios que caen dentro de ese semestre. El
+    mínimo de meses **no** se aplica a los semestres.
+  - Los semestres no dependen del año completo: un semestre con todos sus meses obligatorios
+    tiene valor aunque el año completo quede en `#N/A`.
+  - Ejemplo (ABR-MAR) con mínimo = 10 y obligatorio = mes 12: el año completo exige 10 meses
+    con dato y diciembre; ABR-SEP se calcula siempre (diciembre no está en él); OCT-MAR solo
+    se calcula si hay dato en diciembre.
 - **Datos mensuales (caudal):** una fecha o rango eliminado descarta los meses completos que toca.
 - Estación sin criterios (o sin pestaña en Criterios): se procesa sin filtro. Si falta el archivo
   `Criterios_<VARIABLE>.xlsx`, esa variable se omite con una advertencia.
