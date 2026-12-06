@@ -247,10 +247,10 @@ Reglas para el código que use esta planilla:
    del año hidrológico solo se exigen los meses obligatorios que caen en el semestre y no
    se aplica el mínimo (detalle y ejemplo en la sección "Filtrado_DGA.R").
 4. **Periodo de análisis y año hidrológico:** al indicar los años X e Y se
-   entiende que se quiere analizar desde enero de X hasta diciembre de Y. El
-   mismo periodo se usa para el año hidrológico, así que los años hidrológicos de los extremos
-   pueden quedar incompletos. Ejemplo con ABR-MAR: el periodo 1980-2026 se muestra como 1979/80
-   a 2026/27, pero 1979/80 solo tiene ENE-MAR 1980 y 2026/27 solo ABR-DIC 2026.
+   entiende que se quiere analizar desde enero de X hasta diciembre de Y (año calendario).
+   Como ENE-MAR de X pertenecen al año hidrológico anterior, el año hidrológico incluye los años
+   completos que contienen ese periodo. Ejemplo con ABR-MAR: el periodo 1980-2026 es
+   ENE 1980 - DIC 2026 en año calendario y 1979/80 - 2026/27 (ABR 1979 - MAR 2027) en año hidrológico.
 
 ## Supuestos de funcionamiento
 
@@ -305,12 +305,23 @@ Procesamiento, solo procesa las variables de su vector `variables_a_procesar`.
 - Orden del filtro por estación: (1) fechas y rangos eliminados pasan a `#N/A`; (2) en datos
   diarios, se descartan los meses de "Meses a aplicar" con menos días con dato que "Dias
   minimos"; (3) se recorta al periodo Año inicio - Año fin; (4) se aplican los criterios anuales.
-- **Periodo:** de enero del año inicial a diciembre del final, igual para todo lo que muestra el
-  archivo (serie original, serie continua, año calendario, año hidrológico y Resumen), de modo que
-  todo es consistente con el vector de datos filtrados. Por eso el primer año hidrológico puede
-  quedar incompleto: con 1980 y ABR-MAR, el 1979/80 no tiene ABR-DIC 1979 (esos meses quedan sin
-  datos y los valores anuales que los necesiten se calculan con los meses disponibles, salvo
-  que los criterios anuales lo impidan). Años vacíos = toda la serie.
+- **Periodo:** hay dos periodos, y cada tabla es consistente con el vector que le corresponde.
+  - *Año calendario* (y hoja Resumen): de enero del año inicial a diciembre del final. Con 1980-2026:
+    ENE 1980 - DIC 2026. Es el vector "filtrado" que sigue a la tabla de información de la estación.
+  - *Año hidrológico*: años hidrológicos completos que contienen ese periodo. Con 1980-2026 y
+    ABR-MAR: ABR 1979 - MAR 2027 (1979/80 a 2026/27), porque ENE-MAR 1980 pertenecen al 1979/80
+    y ABR-DIC 2026 al 2026/27. Los datos se recortan a este rango (no antes de ABR 1979 ni después de MAR 2027).
+  - *Segundo vector filtrado*: en cada pestaña, a continuación del vector filtrado del año calendario
+    (separado por una columna vacía) se agrega el vector filtrado del periodo del año hidrológico,
+    justo antes de las tablas de "Cantidad de registros por mes - Año calendario". Las tablas de año
+    hidrológico se calculan a partir de este vector, así no hay confusiones.
+  - *Vector continuo* (antes del gráfico diario o mensual): cubre el periodo hidrológico, desde el
+    primer día del primer año hidrológico hasta el último día del último (ej. 01/04/1979 - 31/03/2027),
+    con `#N/A` donde no hay datos (al inicio, al final o en el medio).
+  - Años vacíos = toda la serie; el vector continuo parte entonces del inicio del año hidrológico del
+    primer dato y termina al final del año hidrológico del último dato.
+  - Los valores anuales que necesiten meses sin datos se calculan con los meses disponibles, salvo
+    que los criterios anuales lo impidan.
 - **Criterios anuales** ("Meses minimos" y "Meses obligatorios"): valen igual para el año
   calendario y el hidrológico. Si no se cumplen, el valor anual queda `#N/A` y el promedio
   anual lo ignora. En el año hidrológico se calculan tres valores (año completo, semestre 1 y
