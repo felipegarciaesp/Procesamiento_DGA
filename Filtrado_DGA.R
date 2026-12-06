@@ -24,10 +24,12 @@
 #      se descartan TODOS los datos del mes. (Si "Meses a aplicar" esta vacio,
 #      este filtro no se aplica.)
 #   3. Se recorta al periodo "Año inicio" - "Año fin" (vacio = toda la serie).
-#      Es de enero del año inicial a diciembre del final, y es el mismo para
-#      TODO lo que se muestra (serie original, continua, año calendario, año
-#      hidrologico y Resumen). Por eso el primer año hidrologico puede quedar
-#      incompleto (ej.: 1980 con ABR-MAR -> 1979/80 sin ABR-DIC 1979).
+#      Año calendario: de enero del año inicial a diciembre del final (serie
+#      original y Resumen). Año hidrologico: años completos que contienen algun
+#      mes de ese periodo (con ABR-MAR, 1980-2026 -> 1979/80 a 2026/27, es decir
+#      abril 1979 a marzo 2027). La pestaña muestra ademas la serie filtrada
+#      para el año hidrologico, y la serie continua cubre esos años completos
+#      (con #N/A donde no hay datos).
 #   4. Criterios anuales ("Meses minimos" y "Meses obligatorios"): se evaluan
 #      sobre los meses que quedan validos y valen igual para el año calendario
 #      y el hidrologico. En los semestres del año hidrologico solo se exigen
@@ -170,12 +172,16 @@ filtrar_estacion <- function(hoja, datos, frecuencia, crit) {
 
   # 3. Periodo de analisis
   tiene_ini <- !is.na(crit$anio_ini); tiene_fin <- !is.na(crit$anio_fin)
+  desfase   <- as.integer(mes_inicio_hidro > 1)
   desde_cal <- if (tiene_ini) dia1(crit$anio_ini, 1) else as.Date(-Inf)
   hasta_cal <- if (tiene_fin) dia1(crit$anio_fin + 1, 1) - 1 else as.Date(Inf)
+  # Año hidrologico: años completos que contienen algun mes del periodo
+  desde_hid <- if (tiene_ini) dia1(crit$anio_ini - desfase, mes_inicio_hidro) else as.Date(-Inf)
+  hasta_hid <- if (tiene_fin) dia1(crit$anio_fin + 1, mes_inicio_hidro) - 1 else as.Date(Inf)
 
   en_rango <- function(d, a, b) !is.na(d) & d >= a & d <= b
   serie_cal <- serie[en_rango(serie$FECHA, desde_cal, hasta_cal), , drop = FALSE]
-  serie_hid <- serie_cal   # el año hidrologico usa la misma serie filtrada que se muestra
+  serie_hid <- serie[en_rango(serie$FECHA, desde_hid, hasta_hid), , drop = FALSE]
 
   message("  ", hoja, ": ", n_borrados, " datos eliminados",
           if (frecuencia == "diaria") paste0(", ", n_meses_desc, " meses descartados por dias minimos"),
@@ -183,7 +189,16 @@ filtrar_estacion <- function(hoja, datos, frecuencia, crit) {
 
   if (!any(!is.na(serie_cal$VALOR)) || !any(!is.na(serie_hid$VALOR))) return(NULL)
 
+  # Serie continua: del primer dia del primer año hidrologico al ultimo dia del ultimo
+  # (con #N/A donde no hay datos). Sin Año inicio/fin, se parte de las fechas de la serie.
+  ini <- if (tiene_ini) desde_hid else min(serie$FECHA, na.rm = TRUE)
+  fin <- if (tiene_fin) hasta_hid else max(serie$FECHA, na.rm = TRUE)
+  anio_h <- function(f) as.integer(format(f, "%Y")) - as.integer(as.integer(format(f, "%m")) < mes_inicio_hidro)
+  if (!tiene_ini) ini <- dia1(anio_h(ini), mes_inicio_hidro)
+  if (!tiene_fin) fin <- dia1(anio_h(fin) + 1, mes_inicio_hidro) - 1
+
   list(serie = serie_cal, serie_cal = serie_cal, serie_hid = serie_hid,
+       cont_ini = ini, cont_fin = fin,
        meses_min = crit$meses_min, meses_oblig = crit$meses_oblig)
 }
 
@@ -202,8 +217,11 @@ fabricar_filtro <- function(codigo) {
   function(hoja, datos, frecuencia) {
     if (!(hoja %in% hojas_cr)) {
       message("  ", hoja, ": no esta en Criterios, se procesa sin filtro")
-      return(list(serie = datos$serie, serie_cal = datos$serie, serie_hid = datos$serie,
-                  meses_min = NA_real_, meses_oblig = integer(0)))
+      crit <- list(anio_ini = NA_real_, anio_fin = NA_real_, dias_min = NA_real_,
+                   meses_aplicar = integer(0), meses_min = NA_real_, meses_oblig = integer(0),
+                   fechas = as.Date(character(0)),
+                   rangos = data.frame(ini = as.Date(character(0)), fin = as.Date(character(0))))
+      return(filtrar_estacion(hoja, datos, frecuencia, crit))
     }
     crit <- leer_criterios_hoja(wb_crit, hoja)
     filtrar_estacion(hoja, datos, frecuencia, crit)

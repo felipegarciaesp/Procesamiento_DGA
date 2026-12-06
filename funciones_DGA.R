@@ -447,14 +447,17 @@ armar_serie_original <- function(serie, nombre_valor, frecuencia = "diaria") {
 # Serie diaria continua: todas las fechas entre la minima y la maxima de la
 # serie original. DIA, MES, YEAR y Hydro YEAR se calculan aqui como valores.
 # En datos mensuales es una serie mensual (una fila por mes, sin columna DIA).
-armar_serie_continua <- function(serie, cfg, mes_inicio_hidro, hoja, frecuencia = "diaria") {
+# fecha_ini / fecha_fin (opcionales) fijan el rango de la serie; las fechas sin
+# dato quedan como NA. Filtrado_DGA.R los usa para cubrir años hidrologicos completos.
+armar_serie_continua <- function(serie, cfg, mes_inicio_hidro, hoja, frecuencia = "diaria",
+                                 fecha_ini = NULL, fecha_fin = NULL) {
   fechas_validas <- serie$FECHA[!is.na(serie$FECHA)]
   if (length(fechas_validas) == 0) {
     stop("La pestana ", hoja, " no contiene fechas validas.")
   }
 
-  fecha_ini <- min(fechas_validas)
-  fecha_fin <- max(fechas_validas)
+  if (is.null(fecha_ini)) fecha_ini <- min(fechas_validas)
+  if (is.null(fecha_fin)) fecha_fin <- max(fechas_validas)
   paso      <- if (frecuencia == "mensual") "month" else "day"
   fechas    <- seq(fecha_ini, fecha_fin, by = paso)
   if (length(fechas) > 1048575L) {
@@ -558,11 +561,18 @@ disponer_periodo <- function(disp, tablas) {
 
 # Orden de los bloques en la pestaña, de izquierda a derecha.
 # Para reordenar los bloques basta con cambiar el orden de estas lineas.
-disponer_hoja <- function(tabla_orig, tabla_cont, tablas_cal, tablas_hid) {
+# tabla_orig_hid (solo Filtrado_DGA.R): serie filtrada del periodo del año hidrologico,
+# a continuacion de la serie original y separada de ella por una columna.
+disponer_hoja <- function(tabla_orig, tabla_cont, tablas_cal, tablas_hid, tabla_orig_hid = NULL) {
   disp <- nueva_disposicion(col_ini = 1)
   pos <- list()
   pos$info           <- reservar_columnas(disp, 2)    # rotulos + valores
-  pos$serie          <- reservar_columnas(disp, ncol(tabla_orig), separacion_tras_serie)
+  if (is.null(tabla_orig_hid)) {
+    pos$serie        <- reservar_columnas(disp, ncol(tabla_orig), separacion_tras_serie)
+  } else {
+    pos$serie        <- reservar_columnas(disp, ncol(tabla_orig))
+    pos$serie_hid    <- reservar_columnas(disp, ncol(tabla_orig_hid), separacion_tras_serie)
+  }
   pos$cal            <- disponer_periodo(disp, tablas_cal)
   pos$hid            <- disponer_periodo(disp, tablas_hid)
   pos$continua       <- reservar_columnas(disp, ncol(tabla_cont))
@@ -929,10 +939,10 @@ graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, 
 #   3. Los criterios del valor anual (F y G) se evaluan sobre los meses que
 #      queden validos despues del paso 1, y se aplican igual al año calendario
 #      y al año hidrologico (en este ultimo, los meses son los del año hidrologico).
-#   4. Periodo de analisis (A y B): corresponde a enero del año de inicio hasta
-#      diciembre del año final, y es el mismo para todo lo que se muestra. El
-#      año hidrologico de los extremos puede quedar incompleto (ej. ABR-MAR,
-#      1980-2026: 1979/80 solo tiene ENE-MAR 1980).
+#   4. Periodo de analisis (A y B): el año calendario va de enero del año de
+#      inicio a diciembre del año final. El año hidrologico incluye los años
+#      hidrologicos completos que contienen esos meses (ej. ABR-MAR, 1980-2026:
+#      1979/80 a 2026/27, es decir abril 1979 a marzo 2027).
 #
 # Datos mensuales (caudal): no llevan "Dias minimos" ni "Meses a aplicar"; el resto de
 # las columnas se corre a la izquierda (A, B, D=Meses minimos, E=Meses obligatorios,
@@ -1263,7 +1273,9 @@ escribir_resumen <- function(wb, hoja, est, frecuencia = "diaria") {
 #     sin datos tras filtrar) o una lista con:
 #         serie      : serie a mostrar (tabla original, serie continua y Resumen)
 #         serie_cal  : serie con la que se calcula el año calendario
-#         serie_hid  : serie con la que se calcula el año hidrologico
+#         serie_hid  : serie del periodo del año hidrologico (se calcula con ella y se
+#                      muestra como segunda tabla de la pestaña)
+#         cont_ini, cont_fin: primer y ultimo dia de la serie continua
 #         meses_min  : minimo de meses con valor para calcular el valor anual (NA = sin minimo)
 #         meses_oblig: meses (1-12) que deben tener valor para calcular el valor anual
 #     En este modo no se crea Criterios.
@@ -1319,6 +1331,7 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
 
     # --- Filtro (solo en Filtrado_DGA.R) ---
     serie_cal <- serie_hid <- datos$serie
+    cont_ini <- cont_fin <- NULL
     meses_min <- NA_real_
     meses_oblig <- integer(0)
     if (!is.null(filtro)) {
@@ -1330,6 +1343,8 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
       datos$serie <- f$serie
       serie_cal   <- f$serie_cal
       serie_hid   <- f$serie_hid
+      cont_ini    <- f$cont_ini
+      cont_fin    <- f$cont_fin
       meses_min   <- f$meses_min
       meses_oblig <- f$meses_oblig
     }
@@ -1348,16 +1363,19 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
 
     # --- Armado de tablas y disposicion ---
     tabla_orig <- armar_serie_original(datos$serie, datos$nombre_valor, frecuencia)
-    tabla_cont <- armar_serie_continua(datos$serie, cfg, mes_inicio_hidro, hoja, frecuencia)
+    tabla_cont <- armar_serie_continua(if (is.null(filtro)) datos$serie else serie_hid, cfg,
+                                       mes_inicio_hidro, hoja, frecuencia, cont_ini, cont_fin)
+    tabla_orig_hid <- if (is.null(filtro)) NULL else armar_serie_original(serie_hid, datos$nombre_valor, frecuencia)
     tablas_cal <- armar_tablas_periodo(res_cal, cfg)
     tablas_hid <- armar_tablas_periodo(res_hid, cfg)
-    pos        <- disponer_hoja(tabla_orig, tabla_cont, tablas_cal, tablas_hid)
+    pos        <- disponer_hoja(tabla_orig, tabla_cont, tablas_cal, tablas_hid, tabla_orig_hid)
 
     # --- Escritura ---
     wb$add_worksheet(hoja)
     hojas_resumen <- c(hojas_resumen, hoja)
     escribir_info(wb, hoja, datos$info, pos$info)
     escribir_serie_original(wb, hoja, tabla_orig, pos$serie)
+    if (!is.null(tabla_orig_hid)) escribir_serie_original(wb, hoja, tabla_orig_hid, pos$serie_hid)
     escribir_serie_continua(wb, hoja, tabla_cont, pos$continua)
     escribir_periodo(wb, hoja, res_cal, tablas_cal, cfg, pos$cal)
     escribir_periodo(wb, hoja, res_hid, tablas_hid, cfg, pos$hid)
