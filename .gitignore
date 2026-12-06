@@ -3,8 +3,9 @@
 Inputs/*
 !Inputs/.gitkeep
 
-# Resultados: la carpeta Outputs completa no se versiona
+# Resultados: la carpeta Outputs y Outputs_Filtrado completas no se versionan
 Outputs/
+Outputs_Filtrado/
 
 # Archivos temporales de Excel
 ~$*
