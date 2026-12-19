@@ -95,16 +95,15 @@ las demás se desplazan solas y los gráficos siguen apuntando a las celdas
 correctas.
 
 - El orden de los bloques se define en `disponer_hoja()` (información de la
-  estación, serie original, bloque año calendario, bloque año hidrológico, serie
-  continua y gráfico diario).
+  estación, serie original, bloque año calendario, bloque año hidrológico y, por cada serie
+  continua, su tabla de estadígrafos y su gráfico diario; en `Filtrado_DGA.R` hay dos series continuas).
 - Dentro de cada bloque de periodo, el orden se define en `disponer_periodo()`.
 - Las separaciones y tamaños (columnas entre tablas, ancho y alto de los
   gráficos) se configuran en la sección 3 del script (`separacion_tablas`,
   `separacion_tras_serie`, `ancho_grafico`, `alto_grafico`, etc.).
 
-Con la configuración actual, la disposición resultante es la misma de siempre:
-el bloque año calendario parte en la columna K, el año hidrológico en BK, la
-serie continua en DO y el gráfico diario en DW.
+La posición exacta de cada bloque depende del ancho de las tablas (en `Procesamiento_DGA.R` el bloque
+año calendario parte en la columna K y el año hidrológico en BK).
 
 ### Datos diarios y datos mensuales
 
@@ -261,7 +260,7 @@ Reglas para el código que use esta planilla:
 
 ### Serie diaria continua
 
-En cada pestaña de estación, las columnas DO:DU (con la disposición actual) contienen una serie diaria
+En cada pestaña de estación, las columnas de la serie continua (columnas DO:DU en Procesamiento_DGA.R) contienen una serie diaria
 continua desde la fecha mínima hasta la máxima de la serie original de D:F,
 incluyendo las fechas sin valor. Los encabezados son FECHA, DIA, MES, YEAR,
 Hydro YEAR, `<variable> diaria` (por ejemplo, Pp diaria) y Unidad.
@@ -276,6 +275,61 @@ Hydro YEAR, `<variable> diaria` (por ejemplo, Pp diaria) y Unidad.
 - Al modificar las fechas o valores originales es necesario volver a ejecutar el
   script.
 
+### Tabla de estadígrafos
+
+A continuación de cada serie continua (una columna de separación) y antes de su gráfico, la pestaña
+tiene una tabla con encabezados "Estadígrafo", "Valor" y "Unidad". Es la misma tabla en `Procesamiento_DGA.R`
+(una, sobre la serie continua) y en `Filtrado_DGA.R` (una para la serie de año calendario y otra para la de año
+hidrológico, ver más abajo). La unidad es la de la variable (mm, °C, m3/s); el N° de outliers va en "N°".
+
+**Los valores son fórmulas de Excel** sobre la columna de valores de la serie continua (filas 2 a la última),
+así se puede ver exactamente qué rango se usa. Los `#N/A` se ignoran. Los valores se calculan cuando se abre el
+archivo en Excel; un programa que lea el archivo sin calcular (por ejemplo `openxlsx2` en R) verá las celdas vacías.
+
+| Estadígrafo | Fórmula (R = rango de valores) | Unidad |
+|---|---|---|
+| Desviación estándar | `AGGREGATE(7,6,R)` (muestral, n-1) | La de la variable |
+| Mínimo local / Máximo local | `AGGREGATE(5,6,R)` / `AGGREGATE(4,6,R)` | La de la variable |
+| Percentil 25 (Q1), Mediana (Q2), Percentil 75 (Q3) | `AGGREGATE(17,6,R,1)`, `2`, `3` (cuartil inclusivo, igual a `CUARTIL.INC`) | La de la variable |
+| Promedio | `AGGREGATE(1,6,R)` | La de la variable |
+| IQR | Q3 - Q1 | La de la variable |
+| N° de outliers | `CONTAR.SI(R,"<"&Límite inferior)+CONTAR.SI(R,">"&Límite superior)` | N° |
+| Límite Inferior / Límite Superior | Q1 - 1,5·IQR y Q3 + 1,5·IQR (criterio de Tukey) | La de la variable |
+
+`AGGREGATE` con la opción 6 ignora las celdas con error (`#N/A`); las funciones normales (`MIN`, `PROMEDIO`, etc.)
+devolverían `#N/A`. Los estadígrafos 2 a 11 son los que se ven en un boxplot (caja = Q1 a Q3, línea = mediana,
+bigotes y outliers según los límites), por eso la tabla tiene bordes, encabezado resaltado y formato numérico
+(2 decimales, 3 en datos mensuales, entero en el N° de outliers).
+
+#### Criterio especial para precipitación diaria
+
+En precipitación diaria **todos los estadígrafos y boxplots se calculan solo con los días con lluvia (valor > 0)**;
+los días en 0 y los `#N/A` se ignoran. Se agrega una nota bajo la tabla. Motivo: la mayoría de los días son 0, por lo que Q1,
+la mediana y a menudo Q3 valen 0, el IQR es 0 y los límites coinciden con Q1 y Q3; con el criterio normal **todo día con lluvia
+sería un outlier** y la tabla no serviría para detectar datos anómalos. Considerando solo los días lluviosos, el
+IQR describe la dispersión de las lluvias y los outliers son realmente lluvias extremas.
+
+Las fórmulas cambian así (se guardan como fórmulas de Excel; la desviación estándar es una fórmula matricial):
+`AGGREGATE(15,6,R/(R>0),1)` (mínimo), `AGGREGATE(17,6,R/(R>0),k)` (cuartiles), `AGGREGATE(14,6,R/(R>0),1)` (máximo),
+`PROMEDIO.SI(R,">0")`, `DESVEST(SI(ESNUMERO(R),SI(R>0,R)))` y
+`CONTAR.SI.CONJUNTO(R,">0",R,"<"&Límite inferior)+CONTAR.SI(R,">"&Límite superior)`. En el código se activa con
+`stats_solo_positivos = TRUE` en `config_variables` (hoy solo PP); las demás variables usan todos los datos.
+
+### Boxplots
+
+Cada ejecución guarda además un boxplot (PNG) por estación, generado con `ggplot2` (nueva dependencia:
+`install.packages("ggplot2")`; si está instalado `ragg` se usa para guardar las imágenes). Cada figura tiene dos
+paneles con el mismo eje vertical: **a la izquierda** un boxplot con todos los datos de la estación y **a la derecha** un
+boxplot por cada mes. El título es el **nombre de la estación** (no su ID) y el eje vertical indica la variable
+(por ejemplo "Precipitación diaria (mm)", "Caudal mensual (m3/s)"). Los bigotes llegan a 1,5·IQR, igual que la tabla de
+estadígrafos, y en PP solo se grafican los valores > 0 (se indica en la figura). Los datos son los de la serie continua.
+
+- `Procesamiento_DGA.R`: carpeta `Outputs\<VARIABLE>\Boxplots` (junto a `Criterios_<VARIABLE>.xlsx` y `Resumen_<VARIABLE>.xlsx`),
+  con archivos `E1.png`, `E2.png`, `E12.png`, etc. (ID de la estación). Meses de ENE a DIC.
+- `Filtrado_DGA.R`: carpeta `Outputs_Filtrado\<VARIABLE>\Boxplots` (junto a `Resumen_<VARIABLE>_Filtrado.xlsx`), con
+  **`E1_C.png` = año calendario** (meses ENE-DIC) y **`E1_H.png` = año hidrológico** (meses desde el mes de inicio, ABR-MAR).
+  La `_C` usa la serie continua de año calendario y la `_H` la de año hidrológico.
+- Los boxplots se sobrescriben en cada ejecución; se crean solo para las variables de `variables_a_procesar`.
 ### Rango de años de las tablas de conteo
 
 Las tablas "Cantidad de registros por mes" y "Cantidad de meses con información" (año calendario e hidrológico) se construyen a partir de la serie diaria de cada estación.
@@ -320,9 +374,14 @@ Procesamiento, solo procesa las variables de su vector `variables_a_procesar`.
     (separado por una columna vacía) se agrega el vector filtrado del periodo del año hidrológico,
     justo antes de las tablas de "Cantidad de registros por mes - Año calendario". Las tablas de año
     hidrológico se calculan a partir de este vector, así no hay confusiones.
-  - *Vector continuo* (antes del gráfico diario o mensual): cubre el periodo hidrológico, desde el
+  - *Vectores continuos* (antes de los gráficos diarios o mensuales): el hidrológico cubre el periodo, desde el
     primer día del primer año hidrológico hasta el último día del último (ej. 01/04/1979 - 31/03/2027),
     con `#N/A` donde no hay datos (al inicio, al final o en el medio).
+  - *Dos vectores continuos* (cada uno seguido de su tabla de estadígrafos y de su gráfico, en este orden):
+    1. **Año calendario**: de enero del primer año a diciembre del último (ej. 01/01/1980 - 31/12/2026),
+       con columnas FECHA, DIA, MES, YEAR (sin "Hydro YEAR").
+    2. **Año hidrológico**: ABR 1979 - MAR 2027 (ejemplo anterior), con columnas FECHA, DIA, MES, Hydro YEAR (sin "YEAR").
+    Ambos se rellenan con `#N/A`. Con años vacíos, el calendario va de enero del primer año con dato a diciembre del último.
   - Años vacíos = toda la serie; el vector continuo parte entonces del inicio del año hidrológico del
     primer dato y termina al final del año hidrológico del último dato.
   - Los valores anuales que necesiten meses sin datos se calculan con los meses disponibles, salvo
@@ -342,4 +401,6 @@ Procesamiento, solo procesa las variables de su vector `variables_a_procesar`.
 - **Datos mensuales (caudal):** una fecha o rango eliminado descarta los meses completos que toca.
 - Estación sin criterios (o sin pestaña en Criterios): se procesa sin filtro. Si falta el archivo
   `Criterios_<VARIABLE>.xlsx`, esa variable se omite con una advertencia.
+- Los boxplots se guardan en `Outputs_Filtrado\<VARIABLE>\Boxplots` como `E1_C.png` (año calendario) y `E1_H.png`
+  (año hidrológico); ver "Boxplots".
 - Por estación se informa en consola cuántos datos se eliminaron y cuántos meses se descartaron.
