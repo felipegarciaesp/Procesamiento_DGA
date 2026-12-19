@@ -164,6 +164,11 @@ cambiarlo, editar `grafico_tipo` y `color_grafico` en `config_variables`.
 En las temperaturas, el valor anual es el promedio de los valores mensuales del año
 y el "promedio anual" es el promedio de todos los años.
 
+**TMAX y TMIN:** el valor mensual es el promedio de las temperaturas máximas (en `TMAX`) o
+mínimas (en `TMIN`) diarias de ese mes. No es la temperatura máxima absoluta ni la mínima
+absoluta del mes. Por eso las tablas y gráficos de estas variables muestran promedios mensuales
+de las máximas o de las mínimas diarias, y lo mismo vale para el valor anual y el promedio anual.
+
 Los valores sin datos se escriben en Excel como `#N/A` (valor de error nativo,
 sin fórmulas).
 
