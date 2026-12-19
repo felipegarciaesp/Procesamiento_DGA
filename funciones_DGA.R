@@ -485,6 +485,28 @@ armar_serie_continua <- function(serie, cfg, mes_inicio_hidro, hoja, frecuencia 
   tabla
 }
 
+# Estadigrafos de la serie continua (columna de valores, sin los #N/A).
+# Cuantiles por el metodo de Excel (CUARTIL.INC); desviacion estandar muestral;
+# outliers segun Tukey: fuera de [Q1 - 1,5*IQR ; Q3 + 1,5*IQR].
+armar_estadisticos <- function(tabla_cont, cfg) {
+  v <- tabla_cont[[ncol(tabla_cont) - 1]]
+  v <- v[!is.na(v)]
+  q <- unname(quantile(v, c(0.25, 0.5, 0.75), type = 7))
+  iqr <- q[3] - q[1]
+  lim_inf <- q[1] - 1.5 * iqr
+  lim_sup <- q[3] + 1.5 * iqr
+  u <- cfg$unidad
+  tabla <- data.frame(Estadigrafo = c("Desviación estándar", "Mínimo local", "Percentil 25 (Q1)",
+                             "Mediana (Q2)", "Promedio", "Percentil 75 (Q3)", "Máximo local",
+                             "IQR", "N° de outliers", "Límite Inferior", "Límite Superior"),
+             Valor = c(if (length(v) > 1) sd(v) else NA_real_, min(v), q[1], q[2], mean(v), q[3],
+                       max(v), iqr, sum(v < lim_inf | v > lim_sup), lim_inf, lim_sup),
+             Unidad = c(rep(u, 8), "N°", u, u),
+             stringsAsFactors = FALSE)
+  names(tabla)[1] <- "Estadígrafo"
+  tabla
+}
+
 # Arma las tablas de un periodo (calendario o hidrologico) con sus encabezados
 armar_tablas_periodo <- function(res, cfg) {
   u <- cfg$unidad
@@ -563,7 +585,8 @@ disponer_periodo <- function(disp, tablas) {
 # Para reordenar los bloques basta con cambiar el orden de estas lineas.
 # tabla_orig_hid (solo Filtrado_DGA.R): serie filtrada del periodo del año hidrologico,
 # a continuacion de la serie original y separada de ella por una columna.
-disponer_hoja <- function(tabla_orig, tabla_cont, tablas_cal, tablas_hid, tabla_orig_hid = NULL) {
+disponer_hoja <- function(tabla_orig, tabla_cont, tablas_cal, tablas_hid, tabla_orig_hid = NULL,
+                          tabla_stats = NULL) {
   disp <- nueva_disposicion(col_ini = 1)
   pos <- list()
   pos$info           <- reservar_columnas(disp, 2)    # rotulos + valores
@@ -576,6 +599,7 @@ disponer_hoja <- function(tabla_orig, tabla_cont, tablas_cal, tablas_hid, tabla_
   pos$cal            <- disponer_periodo(disp, tablas_cal)
   pos$hid            <- disponer_periodo(disp, tablas_hid)
   pos$continua       <- reservar_columnas(disp, ncol(tabla_cont))
+  if (!is.null(tabla_stats)) pos$stats <- reservar_columnas(disp, ncol(tabla_stats))
   pos$grafico_diario <- reservar_columnas(disp, ancho_grafico_diario)
   pos
 }
@@ -633,6 +657,13 @@ escribir_serie_continua <- function(wb, hoja, tabla, col) {
                 numfmt = "dd/mm/yyyy")
   wb$set_col_widths(sheet = hoja, cols = col + 0:(ncol(tabla) - 1),
                     widths = if (ncol(tabla) == 6) c(12, 6, 8, 12, 12, 10) else c(12, 6, 6, 8, 12, 12, 10))
+}
+
+# Estadigrafos de la serie continua (encabezado en la fila 1)
+escribir_estadisticos <- function(wb, hoja, tabla, col) {
+  wb$add_data(sheet = hoja, x = tabla, start_col = col, start_row = 1, na = na_strings())
+  wb$add_font(sheet = hoja, dims = wb_dims(rows = 1, cols = col + 0:(ncol(tabla) - 1)), bold = TRUE)
+  wb$set_col_widths(sheet = hoja, cols = col + 0:2, widths = c(22, 12, 10))
 }
 
 # Escribe las tablas de un periodo (calendario o hidrologico) en las
@@ -1368,7 +1399,8 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
     tabla_orig_hid <- if (is.null(filtro)) NULL else armar_serie_original(serie_hid, datos$nombre_valor, frecuencia)
     tablas_cal <- armar_tablas_periodo(res_cal, cfg)
     tablas_hid <- armar_tablas_periodo(res_hid, cfg)
-    pos        <- disponer_hoja(tabla_orig, tabla_cont, tablas_cal, tablas_hid, tabla_orig_hid)
+    tabla_stats <- armar_estadisticos(tabla_cont, cfg)
+    pos        <- disponer_hoja(tabla_orig, tabla_cont, tablas_cal, tablas_hid, tabla_orig_hid, tabla_stats)
 
     # --- Escritura ---
     wb$add_worksheet(hoja)
@@ -1377,6 +1409,7 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
     escribir_serie_original(wb, hoja, tabla_orig, pos$serie)
     if (!is.null(tabla_orig_hid)) escribir_serie_original(wb, hoja, tabla_orig_hid, pos$serie_hid)
     escribir_serie_continua(wb, hoja, tabla_cont, pos$continua)
+    escribir_estadisticos(wb, hoja, tabla_stats, pos$stats)
     escribir_periodo(wb, hoja, res_cal, tablas_cal, cfg, pos$cal)
     escribir_periodo(wb, hoja, res_hid, tablas_hid, cfg, pos$hid)
 

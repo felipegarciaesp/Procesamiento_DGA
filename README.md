@@ -96,7 +96,7 @@ correctas.
 
 - El orden de los bloques se define en `disponer_hoja()` (información de la
   estación, serie original, bloque año calendario, bloque año hidrológico, serie
-  continua y gráfico diario).
+  continua, tabla de estadígrafos y gráfico diario).
 - Dentro de cada bloque de periodo, el orden se define en `disponer_periodo()`.
 - Las separaciones y tamaños (columnas entre tablas, ancho y alto de los
   gráficos) se configuran en la sección 3 del script (`separacion_tablas`,
@@ -275,6 +275,26 @@ Hydro YEAR, `<variable> diaria` (por ejemplo, Pp diaria) y Unidad.
 - Si existen fechas duplicadas en la serie original, se usa el primer registro.
 - Al modificar las fechas o valores originales es necesario volver a ejecutar el
   script.
+
+### Tabla de estadígrafos
+
+A continuación de la serie continua (una columna de separación) y antes del gráfico de la serie, cada
+pestaña tiene una tabla con encabezados "Estadígrafo", "Valor" y "Unidad", calculada sobre la columna
+de valores de la serie continua (se excluyen los `#N/A`). Es la misma tabla en `Procesamiento_DGA.R`
+y en `Filtrado_DGA.R` (en este último, sobre la serie continua filtrada). Se escribe como valores.
+
+| Estadígrafo | Cálculo | Unidad |
+|---|---|---|
+| Desviación estándar | Muestral (n-1) | La de la variable |
+| Mínimo local / Máximo local | Menor y mayor valor de la serie | La de la variable |
+| Percentil 25 (Q1), Mediana (Q2), Percentil 75 (Q3) | Método de Excel (`CUARTIL.INC`, `quantile` tipo 7) | La de la variable |
+| Promedio | Media de todos los datos | La de la variable |
+| IQR | Q3 - Q1 | La de la variable |
+| N° de outliers | Cantidad de datos bajo el límite inferior o sobre el superior | N° |
+| Límite Inferior / Límite Superior | Q1 - 1,5·IQR y Q3 + 1,5·IQR (criterio de Tukey) | La de la variable |
+
+Nota: en precipitación diaria, con muchos días en 0, el IQR suele ser 0 y los límites
+coinciden con Q1 y Q3; por eso todo día con lluvia cuenta como outlier. Interprete ese valor con cuidado.
 
 ### Rango de años de las tablas de conteo
 
