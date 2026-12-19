@@ -28,8 +28,10 @@
 #      original y Resumen). Año hidrologico: años completos que contienen algun
 #      mes de ese periodo (con ABR-MAR, 1980-2026 -> 1979/80 a 2026/27, es decir
 #      abril 1979 a marzo 2027). La pestaña muestra ademas la serie filtrada
-#      para el año hidrologico, y la serie continua cubre esos años completos
-#      (con #N/A donde no hay datos).
+#      para el año hidrologico. Hay dos series continuas: la de año calendario
+#      (enero del primer año a diciembre del ultimo, sin columna Hydro YEAR) y
+#      la de año hidrologico (años hidrologicos completos, sin columna YEAR),
+#      ambas con #N/A donde no hay datos, cada una con su tabla de estadigrafos.
 #   4. Criterios anuales ("Meses minimos" y "Meses obligatorios"): se evaluan
 #      sobre los meses que quedan validos y valen igual para el año calendario
 #      y el hidrologico. En los semestres del año hidrologico solo se exigen
@@ -189,7 +191,7 @@ filtrar_estacion <- function(hoja, datos, frecuencia, crit) {
 
   if (!any(!is.na(serie_cal$VALOR)) || !any(!is.na(serie_hid$VALOR))) return(NULL)
 
-  # Serie continua: del primer dia del primer año hidrologico al ultimo dia del ultimo
+  # Serie continua hidrologica: del primer dia del primer año hidrologico al ultimo dia del ultimo
   # (con #N/A donde no hay datos). Sin Año inicio/fin, se parte de las fechas de la serie.
   ini <- if (tiene_ini) desde_hid else min(serie$FECHA, na.rm = TRUE)
   fin <- if (tiene_fin) hasta_hid else max(serie$FECHA, na.rm = TRUE)
@@ -197,8 +199,13 @@ filtrar_estacion <- function(hoja, datos, frecuencia, crit) {
   if (!tiene_ini) ini <- dia1(anio_h(ini), mes_inicio_hidro)
   if (!tiene_fin) fin <- dia1(anio_h(fin) + 1, mes_inicio_hidro) - 1
 
+  # Serie continua de año calendario: de enero del primer año a diciembre del ultimo
+  anio_c <- function(f) as.integer(format(f, "%Y"))
+  cal_ini <- if (tiene_ini) desde_cal else dia1(anio_c(min(serie$FECHA, na.rm = TRUE)), 1)
+  cal_fin <- if (tiene_fin) hasta_cal else dia1(anio_c(max(serie$FECHA, na.rm = TRUE)) + 1, 1) - 1
+
   list(serie = serie_cal, serie_cal = serie_cal, serie_hid = serie_hid,
-       cont_ini = ini, cont_fin = fin,
+       cal_ini = cal_ini, cal_fin = cal_fin, cont_ini = ini, cont_fin = fin,
        meses_min = crit$meses_min, meses_oblig = crit$meses_oblig)
 }
 
