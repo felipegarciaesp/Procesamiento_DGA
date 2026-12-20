@@ -31,7 +31,7 @@
 #      para el año hidrologico. Hay dos series continuas: la de año calendario
 #      (enero del primer año a diciembre del ultimo, sin columna Hydro YEAR) y
 #      la de año hidrologico (años hidrologicos completos, sin columna YEAR),
-#      ambas con #N/A donde no hay datos, cada una con su tabla de estadigrafos.
+#      ambas con #N/A donde no hay datos, cada una con su tabla de estadigrafos (un solo grafico: el hidrologico).
 #   4. Criterios anuales ("Meses minimos" y "Meses obligatorios"): se evaluan
 #      sobre los meses que quedan validos y valen igual para el año calendario
 #      y el hidrologico. En los semestres del año hidrologico solo se exigen

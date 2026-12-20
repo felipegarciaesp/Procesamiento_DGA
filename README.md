@@ -96,7 +96,7 @@ correctas.
 
 - El orden de los bloques se define en `disponer_hoja()` (información de la
   estación, serie original, bloque año calendario, bloque año hidrológico y, por cada serie
-  continua, su tabla de estadígrafos y su gráfico diario; en `Filtrado_DGA.R` hay dos series continuas).
+  continua, su tabla de estadígrafos; el gráfico diario/mensual va solo después de la última serie continua. En `Filtrado_DGA.R` hay dos series continuas y por tanto dos tablas, pero un solo gráfico: el de la serie de año hidrológico, la más extensa).
 - Dentro de cada bloque de periodo, el orden se define en `disponer_periodo()`.
 - Las separaciones y tamaños (columnas entre tablas, ancho y alto de los
   gráficos) se configuran en la sección 3 del script (`separacion_tablas`,
@@ -277,8 +277,11 @@ Hydro YEAR, `<variable> diaria` (por ejemplo, Pp diaria) y Unidad.
 
 ### Tabla de estadígrafos
 
-A continuación de cada serie continua (una columna de separación) y antes de su gráfico, la pestaña
-tiene una tabla con encabezados "Estadígrafo", "Valor" y "Unidad". Es la misma tabla en `Procesamiento_DGA.R`
+A continuación de cada serie continua (una columna de separación) y antes del gráfico, la pestaña
+tiene una tabla con encabezados "Estadígrafo", "Todos los datos", los 12 meses abreviados con 3 letras
+(ENE ... DIC; en la tabla de año hidrológico parten por el mes de inicio, p. ej. ABR ... MAR) y "Unidad".
+La columna "Todos los datos" calcula cada estadígrafo con toda la serie continua; cada columna de mes, solo con los
+datos de ese mes (columna MES de la serie continua). Son los mismos valores que se dibujan en cada boxplot. Es la misma tabla en `Procesamiento_DGA.R`
 (una, sobre la serie continua) y en `Filtrado_DGA.R` (una para la serie de año calendario y otra para la de año
 hidrológico, ver más abajo). La unidad es la de la variable (mm, °C, m3/s); el N° de outliers va en "N°".
 
@@ -286,7 +289,7 @@ hidrológico, ver más abajo). La unidad es la de la variable (mm, °C, m3/s); e
 así se puede ver exactamente qué rango se usa. Los `#N/A` se ignoran. Los valores se calculan cuando se abre el
 archivo en Excel; un programa que lea el archivo sin calcular (por ejemplo `openxlsx2` en R) verá las celdas vacías.
 
-| Estadígrafo | Fórmula (R = rango de valores) | Unidad |
+| Estadígrafo | Fórmula en "Todos los datos" (R = rango de valores) | Unidad |
 |---|---|---|
 | Desviación estándar | `AGGREGATE(7,6,R)` (muestral, n-1) | La de la variable |
 | Mínimo local / Máximo local | `AGGREGATE(5,6,R)` / `AGGREGATE(4,6,R)` | La de la variable |
@@ -296,8 +299,14 @@ archivo en Excel; un programa que lea el archivo sin calcular (por ejemplo `open
 | N° de outliers | `CONTAR.SI(R,"<"&Límite inferior)+CONTAR.SI(R,">"&Límite superior)` | N° |
 | Límite Inferior / Límite Superior | Q1 - 1,5·IQR y Q3 + 1,5·IQR (criterio de Tukey) | La de la variable |
 
+Columnas de cada mes (k = número del mes, M = rango de la columna MES): los cuartiles usan la forma matricial
+`AGGREGATE(17,6,R/(M=k),q)`, el mínimo y el máximo `AGGREGATE(15,6,R/(M=k),1)` y `AGGREGATE(14,6,R/(M=k),1)`, el
+promedio `PROMEDIO.SI.CONJUNTO(R,M,k,R,">-1E+300")`, la desviación estándar la fórmula matricial
+`DESVEST(SI(M=k,SI(ESNUMERO(R),R)))` y los outliers `CONTAR.SI.CONJUNTO(M,k,R,"<"&Límite inferior)+CONTAR.SI.CONJUNTO(M,k,R,">"&Límite superior)`.
+IQR y límites se calculan con las celdas de la misma columna. Si un mes no tiene datos, el resultado es `#N/A`.
+
 `AGGREGATE` con la opción 6 ignora las celdas con error (`#N/A`); las funciones normales (`MIN`, `PROMEDIO`, etc.)
-devolverían `#N/A`. Los estadígrafos 2 a 11 son los que se ven en un boxplot (caja = Q1 a Q3, línea = mediana,
+devolverían `#N/A`. Los estadígrafos 2 a 11 son los que se ven en un boxplot (ver "Cómo leer un boxplot"; caja = Q1 a Q3, línea = mediana,
 bigotes y outliers según los límites), por eso la tabla tiene bordes, encabezado resaltado y formato numérico
 (2 decimales, 3 en datos mensuales, entero en el N° de outliers).
 
@@ -309,13 +318,39 @@ la mediana y a menudo Q3 valen 0, el IQR es 0 y los límites coinciden con Q1 y 
 sería un outlier** y la tabla no serviría para detectar datos anómalos. Considerando solo los días lluviosos, el
 IQR describe la dispersión de las lluvias y los outliers son realmente lluvias extremas.
 
-Las fórmulas cambian así (se guardan como fórmulas de Excel; la desviación estándar es una fórmula matricial):
+Las fórmulas de "Todos los datos" cambian así (en las columnas de mes se agrega la condición `R>0` a las mismas fórmulas; se guardan como fórmulas de Excel; la desviación estándar es una fórmula matricial):
 `AGGREGATE(15,6,R/(R>0),1)` (mínimo), `AGGREGATE(17,6,R/(R>0),k)` (cuartiles), `AGGREGATE(14,6,R/(R>0),1)` (máximo),
 `PROMEDIO.SI(R,">0")`, `DESVEST(SI(ESNUMERO(R),SI(R>0,R)))` y
 `CONTAR.SI.CONJUNTO(R,">0",R,"<"&Límite inferior)+CONTAR.SI(R,">"&Límite superior)`. En el código se activa con
 `stats_solo_positivos = TRUE` en `config_variables` (hoy solo PP); las demás variables usan todos los datos.
 
 ### Boxplots
+
+#### Cómo leer un boxplot
+
+![Cómo leer un boxplot](docs/boxplot_lectura.png)
+
+| Componente | Cómo se ve | Qué significa |
+|---|---|---|
+| **Mediana (Q2)** | Línea negra gruesa dentro de la caja | Valor central: la mitad de los datos está por debajo y la otra mitad por encima. |
+| **Promedio** | Rombo blanco con borde negro (sin leyenda) | Media aritmética. Si queda sobre la mediana, hay valores altos que la arrastran (distribución sesgada hacia valores altos); si queda bajo, al revés. |
+| **Caja** | Rectángulo celeste | Va de Q1 a Q3: contiene el 50 % central de los datos. |
+| **Q1 (percentil 25)** | Borde inferior de la caja | El 25 % de los datos es menor o igual a este valor. |
+| **Q3 (percentil 75)** | Borde superior de la caja | El 75 % de los datos es menor o igual a este valor. |
+| **IQR** | Alto de la caja | Q3 − Q1: dispersión del 50 % central. |
+| **Límites inferior y superior** | No se dibujan; están en la tabla | Q1 − 1,5·IQR y Q3 + 1,5·IQR. |
+| **Bigotes** | Líneas que salen de la caja | Llegan al menor y mayor dato que **está dentro de los límites** (no necesariamente hasta el límite). |
+| **Outliers** | Puntos individuales | Datos fuera de los límites (muy altos o muy bajos). Se cuentan en "N° de outliers". |
+
+Cómo interpretarlo: una caja alta indica mucha variabilidad; una mediana pegada a un borde de la caja indica asimetría;
+bigotes largos hacia un lado indican cola larga hacia ese lado; muchos outliers hacia arriba (típico en caudales y
+precipitación) indican eventos extremos. Un outlier no es necesariamente un error: es un dato inusual que conviene revisar
+en el gráfico de la serie y, si corresponde, eliminar en `Criterios_<VARIABLE>.xlsx`.
+
+Cada figura tiene dos paneles: **izquierda**, "Todos los datos" (la misma columna de la tabla de estadígrafos) y
+**derecha**, un boxplot por mes (las demás columnas de la tabla). Ambos comparten el eje vertical.
+
+#### Archivos generados
 
 Cada ejecución guarda además un boxplot (PNG) por estación, generado con `ggplot2` (nueva dependencia:
 `install.packages("ggplot2")`; si está instalado `ragg` se usa para guardar las imágenes). Cada figura tiene dos
@@ -377,7 +412,7 @@ Procesamiento, solo procesa las variables de su vector `variables_a_procesar`.
   - *Vectores continuos* (antes de los gráficos diarios o mensuales): el hidrológico cubre el periodo, desde el
     primer día del primer año hidrológico hasta el último día del último (ej. 01/04/1979 - 31/03/2027),
     con `#N/A` donde no hay datos (al inicio, al final o en el medio).
-  - *Dos vectores continuos* (cada uno seguido de su tabla de estadígrafos y de su gráfico, en este orden):
+  - *Dos vectores continuos* (cada uno seguido de su tabla de estadígrafos, con "Todos los datos" y los 12 meses; el de año hidrológico parte en el mes de inicio, ABR-MAR). El **gráfico de la serie completa es uno solo**, el de año hidrológico (la serie más extensa), y va después de la segunda tabla:
     1. **Año calendario**: de enero del primer año a diciembre del último (ej. 01/01/1980 - 31/12/2026),
        con columnas FECHA, DIA, MES, YEAR (sin "Hydro YEAR").
     2. **Año hidrológico**: ABR 1979 - MAR 2027 (ejemplo anterior), con columnas FECHA, DIA, MES, Hydro YEAR (sin "YEAR").

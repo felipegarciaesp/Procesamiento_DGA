@@ -495,17 +495,21 @@ armar_serie_continua <- function(serie, cfg, mes_inicio_hidro, hoja, frecuencia 
   tabla
 }
 
-# Esqueleto de la tabla de estadigrafos: rotulos y unidades (los valores son
-# formulas de Excel que escribe escribir_estadisticos()).
-armar_estadisticos <- function(cfg) {
+# Esqueleto de la tabla de estadigrafos: rotulos, encabezados y unidades (los valores son
+# formulas de Excel que escribe escribir_estadisticos()). Columnas: Estadigrafo, "Todos los datos",
+# los 12 meses (ENE-DIC, o desde mes_inicio_hidro si hidrologico = TRUE) y Unidad.
+armar_estadisticos <- function(cfg, hidrologico = FALSE) {
   u <- cfg$unidad
+  orden <- if (hidrologico) ((mes_inicio_hidro - 1 + 0:11) %% 12) + 1 else 1:12
   tabla <- data.frame(Estadigrafo = c("Desviación estándar", "Mínimo local", "Percentil 25 (Q1)",
                                       "Mediana (Q2)", "Promedio", "Percentil 75 (Q3)", "Máximo local",
                                       "IQR", "N° de outliers", "Límite Inferior", "Límite Superior"),
-                      Valor = NA_real_,
-                      Unidad = c(rep(u, 8), "N°", u, u),
                       stringsAsFactors = FALSE)
+  for (j in 1:13) tabla[[paste0("V", j)]] <- NA_real_
+  tabla$Unidad <- c(rep(u, 8), "N°", u, u)
   names(tabla)[1] <- "Estadígrafo"
+  names(tabla)[2:14] <- c("Todos los datos", nombres_meses[orden])
+  attr(tabla, "meses") <- orden
   tabla
 }
 
@@ -587,9 +591,9 @@ disponer_periodo <- function(disp, tablas) {
 # Para reordenar los bloques basta con cambiar el orden de estas lineas.
 # tabla_orig_hid (solo Filtrado_DGA.R): serie filtrada del periodo del año hidrologico,
 # a continuacion de la serie original y separada de ella por una columna.
-# tablas_cont: lista de series continuas. Cada una va seguida de su tabla de
-# estadigrafos y de su grafico (Procesamiento_DGA.R: una; Filtrado_DGA.R: año
-# calendario y año hidrologico, en ese orden).
+# tablas_cont: lista de series continuas, cada una seguida de su tabla de estadigrafos
+# (tabla_stats es una lista del mismo largo). Procesamiento_DGA.R: una serie; Filtrado_DGA.R:
+# año calendario y año hidrologico, en ese orden. Solo la ultima (la mas extensa) tiene grafico.
 disponer_hoja <- function(tabla_orig, tablas_cont, tablas_cal, tablas_hid, tabla_stats,
                           tabla_orig_hid = NULL) {
   disp <- nueva_disposicion(col_ini = 1)
@@ -603,10 +607,10 @@ disponer_hoja <- function(tabla_orig, tablas_cont, tablas_cal, tablas_hid, tabla
   }
   pos$cal            <- disponer_periodo(disp, tablas_cal)
   pos$hid            <- disponer_periodo(disp, tablas_hid)
-  pos$cont <- lapply(tablas_cont, function(t) {
-    list(continua = reservar_columnas(disp, ncol(t)),
-         stats    = reservar_columnas(disp, ncol(tabla_stats)),
-         grafico  = reservar_columnas(disp, ancho_grafico_diario))
+  pos$cont <- lapply(seq_along(tablas_cont), function(k) {
+    list(continua = reservar_columnas(disp, ncol(tablas_cont[[k]])),
+         stats    = reservar_columnas(disp, ncol(tabla_stats[[k]])),
+         grafico  = if (k == length(tablas_cont)) reservar_columnas(disp, ancho_grafico_diario) else NULL)
   })
   pos
 }
@@ -667,56 +671,91 @@ escribir_serie_continua <- function(wb, hoja, tabla, col) {
   wb$set_col_widths(sheet = hoja, cols = col + 0:(ncol(tabla) - 1), widths = unname(anchos))
 }
 
-# Tabla de estadigrafos de una serie continua (encabezado en la fila 1).
-# Los valores son formulas de Excel sobre la columna de valores de la serie continua
-# (col_cont = columna donde empieza esa serie). Los #N/A se ignoran con AGGREGATE
-# (opcion 6 = ignorar errores) o con funciones que no consideran celdas de error.
+# Tabla de estadigrafos de una serie continua (encabezado en la fila 1): una columna con
+# todos los datos y una por mes. Los valores son formulas de Excel sobre la columna de valores
+# de la serie continua (col_cont = columna donde empieza esa serie) y, en los meses, sobre su
+# columna MES. Los #N/A se ignoran con AGGREGATE (opcion 6 = ignorar errores), con criterios
+# que no aceptan celdas de error o con IF(ISNUMBER()). Si un mes no tiene datos, queda #N/A.
 # Si cfg$stats_solo_positivos, todo se calcula solo con los valores > 0.
 escribir_estadisticos <- function(wb, hoja, tabla_stats, tabla_cont, col_cont, col, cfg, frecuencia) {
 
-  L   <- int2col(col_cont + ncol(tabla_cont) - 2)       # columna de valores (antes de Unidad)
-  R   <- sprintf("$%s$2:$%s$%d", L, L, nrow(tabla_cont) + 1)
-  V   <- int2col(col + 1)
-  C   <- function(i) sprintf("%s%d", V, i + 1)           # celda del estadigrafo i (1 a 11)
+  ultima <- nrow(tabla_cont) + 1
+  rango  <- function(nombre) {
+    L <- int2col(col_cont + which(names(tabla_cont) == nombre) - 1)
+    sprintf("$%s$2:$%s$%d", L, L, ultima)
+  }
+  R   <- rango(paste(cfg$abrev, if (frecuencia == "mensual") "mensual" else "diaria"))
+  M   <- rango("MES")
   pos <- isTRUE(cfg$stats_solo_positivos)
-  arr <- sprintf("%s/(%s>0)", R, R)                      # valores <= 0 pasan a error y se ignoran
-  agg <- function(f, k = NULL) {
-    sprintf("_xlfn.AGGREGATE(%d,6,%s%s)", f, if (pos) arr else R, if (is.null(k)) "" else paste0(",", k))
+  meses <- attr(tabla_stats, "meses")
+
+  # Formulas de una columna: mes = NULL (todos los datos) o numero de mes
+  formulas_columna <- function(j, mes = NULL) {
+    V <- int2col(col + j)
+    C <- function(i) sprintf("%s%d", V, i + 1)           # celda del estadigrafo i (1 a 11)
+    if (is.null(mes)) {
+      base <- if (pos) sprintf("%s/(%s>0)", R, R) else R   # valores <= 0 pasan a error y se ignoran
+      agg  <- function(f, k = NULL) sprintf("_xlfn.AGGREGATE(%d,6,%s%s)", f, base,
+                                            if (is.null(k)) "" else paste0(",", k))
+      sd   <- if (pos) sprintf("STDEV(IF(ISNUMBER(%s),IF(%s>0,%s)))", R, R, R) else agg(7)
+      mn   <- if (pos) agg(15, 1) else agg(5)
+      mx   <- if (pos) agg(14, 1) else agg(4)
+      prom <- if (pos) sprintf("AVERAGEIF(%s,\">0\")", R) else agg(1)
+      cnt  <- function(op, lim) if (pos && op == "<") sprintf("COUNTIFS(%s,\">0\",%s,\"<\"&%s)", R, R, lim)
+                                else sprintf("COUNTIF(%s,\"%s\"&%s)", R, op, lim)
+      envolver <- function(x) x
+    } else {
+      base <- if (pos) sprintf("%s/((%s=%d)*(%s>0))", R, M, mes, R) else sprintf("%s/(%s=%d)", R, M, mes)
+      agg  <- function(f, k = NULL) sprintf("_xlfn.AGGREGATE(%d,6,%s%s)", f, base,
+                                            if (is.null(k)) "" else paste0(",", k))
+      sd   <- if (pos) sprintf("STDEV(IF(%s=%d,IF(ISNUMBER(%s),IF(%s>0,%s))))", M, mes, R, R, R)
+              else sprintf("STDEV(IF(%s=%d,IF(ISNUMBER(%s),%s)))", M, mes, R, R)
+      mn   <- agg(15, 1)   # SMALL/LARGE (15/14) aceptan matrices; MIN/MAX (5/4) no
+      mx   <- agg(14, 1)
+      prom <- sprintf("AVERAGEIFS(%s,%s,%d,%s,\"%s\")", R, M, mes, R, if (pos) ">0" else ">-1E+300")
+      cnt  <- function(op, lim) {
+        extra <- if (pos && op == "<") sprintf(",%s,\">0\"", R) else ""
+        sprintf("COUNTIFS(%s,%d,%s,\"%s\"&%s%s)", M, mes, R, op, lim, extra)
+      }
+      envolver <- function(x) sprintf("IFERROR(%s,NA())", x)
+    }
+    f <- c(sd, mn, agg(17, 1), agg(17, 2), prom, agg(17, 3), mx,
+           sprintf("%s-%s", C(6), C(3)),
+           sprintf("%s+%s", cnt("<", C(10)), cnt(">", C(11))),
+           sprintf("%s-1.5*%s", C(3), C(8)),
+           sprintf("%s+1.5*%s", C(6), C(8)))
+    f[c(1:7)] <- vapply(f[1:7], envolver, character(1))
+    f
   }
 
-  formulas <- c(
-    if (pos) sprintf("STDEV(IF(ISNUMBER(%s),IF(%s>0,%s)))", R, R, R) else agg(7),
-    if (pos) agg(15, 1) else agg(5),
-    agg(17, 1),
-    agg(17, 2),
-    if (pos) sprintf("AVERAGEIF(%s,\">0\")", R) else agg(1),
-    agg(17, 3),
-    if (pos) agg(14, 1) else agg(4),
-    sprintf("%s-%s", C(6), C(3)),
-    sprintf("%sCOUNTIF(%s,\">\"&%s)",
-            if (pos) sprintf("COUNTIFS(%s,\">0\",%s,\"<\"&%s)+", R, R, C(10))
-            else sprintf("COUNTIF(%s,\"<\"&%s)+", R, C(10)), R, C(11)),
-    sprintf("%s-1.5*%s", C(3), C(8)),
-    sprintf("%s+1.5*%s", C(6), C(8)))
-
+  n_col  <- ncol(tabla_stats)
   wb$add_data(sheet = hoja, x = tabla_stats[, 1, drop = FALSE], start_col = col, start_row = 1)
-  wb$add_data(sheet = hoja, x = "Valor", start_col = col + 1, start_row = 1, col_names = FALSE)
-  wb$add_data(sheet = hoja, x = tabla_stats[, 3, drop = FALSE], start_col = col + 2, start_row = 1)
-  for (i in seq_along(formulas)) {
-    wb$add_formula(sheet = hoja, x = formulas[i], dims = C(i), array = pos && i == 1)
+  wb$add_data(sheet = hoja, x = matrix(names(tabla_stats)[2:14], nrow = 1), start_col = col + 1,
+              start_row = 1, col_names = FALSE)
+  wb$add_data(sheet = hoja, x = tabla_stats[, n_col, drop = FALSE], start_col = col + n_col - 1, start_row = 1)
+  for (j in 1:13) {
+    f <- formulas_columna(j, if (j == 1) NULL else meses[j - 1])
+    for (i in seq_along(f)) {
+      # la desviacion estandar (y la de meses) es formula matricial cuando usa IF sobre rangos
+      matricial <- i == 1 && (pos || j > 1)
+      wb$add_formula(sheet = hoja, x = f[i], dims = sprintf("%s%d", int2col(col + j), i + 1), array = matricial)
+    }
   }
 
   # Formato para leer bien los valores (2 decimales; 3 en datos mensuales)
   dec <- if (frecuencia == "mensual") "0.000" else "0.00"
-  wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = c(2:9, 11:12), cols = col + 1), numfmt = dec)
-  wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = 10, cols = col + 1), numfmt = "0")
-  rango <- wb_dims(rows = 1:12, cols = col:(col + 2))
-  wb$add_border(sheet = hoja, dims = rango,
+  cols_v <- col + 1:13
+  wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = c(2:9, 11:12), cols = cols_v), numfmt = dec)
+  wb$add_numfmt(sheet = hoja, dims = wb_dims(rows = 10, cols = cols_v), numfmt = "0")
+  todo <- wb_dims(rows = 1:12, cols = col:(col + n_col - 1))
+  wb$add_border(sheet = hoja, dims = todo,
                 top_border = "thin", bottom_border = "thin", left_border = "thin", right_border = "thin",
                 inner_hgrid = "thin", inner_vgrid = "thin")
-  wb$add_fill(sheet = hoja, dims = wb_dims(rows = 1, cols = col:(col + 2)), color = wb_color(hex = "FFD9D9D9"))
-  wb$add_font(sheet = hoja, dims = wb_dims(rows = 1, cols = col:(col + 2)), bold = TRUE)
-  wb$set_col_widths(sheet = hoja, cols = col + 0:2, widths = c(22, 12, 10))
+  enc <- wb_dims(rows = 1, cols = col:(col + n_col - 1))
+  wb$add_fill(sheet = hoja, dims = enc, color = wb_color(hex = "FFD9D9D9"))
+  wb$add_font(sheet = hoja, dims = enc, bold = TRUE)
+  wb$add_cell_style(sheet = hoja, dims = enc, horizontal = "center")
+  wb$set_col_widths(sheet = hoja, cols = col + 0:(n_col - 1), widths = c(22, 15, rep(9, 12), 10))
   if (pos) {
     wb$add_data(sheet = hoja, x = "Calculado solo con valores > 0 (ver README).",
                 start_col = col, start_row = 14, col_names = FALSE)
@@ -951,7 +990,7 @@ graficar_periodo <- function(wb, hoja, res, tablas, cfg, pos, nombre_estacion) {
 # Grafico de la serie diaria continua, con tamaño 22.44 x 4.72 pulgadas
 # En datos mensuales grafica la serie mensual continua con el mismo formato.
 graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, nombre_estacion,
-                                  frecuencia = "diaria", sufijo = "") {
+                                  frecuencia = "diaria") {
 
   # Columnas FECHA (primera) y valor diario dentro de la serie continua
   nombre_y  <- paste(cfg$abrev, if (frecuencia == "mensual") "mensual" else "diaria")
@@ -965,7 +1004,7 @@ graficar_serie_diaria <- function(wb, hoja, cfg, tabla, col_serie, col_grafico, 
   if (cfg$grafico_diario == "barras") {
     g <- chart_settings(g, grouping = "clustered", dir = "vertical", gap_width = 0)
   }
-  g <- formatear_grafico(g, paste0(cfg$titulo_diario, " - ", nombre_estacion, sufijo),
+  g <- formatear_grafico(g, paste0(cfg$titulo_diario, " - ", nombre_estacion),
                          paste0(cfg$nombre_grafico, if (frecuencia == "mensual") " mensual (" else " diaria (", cfg$unidad, ")"),
                          limites_eje(datos[[nombre_y]]))
   g <- chart_ax_x(g, rotation = -90, num_fmt = "mm/yyyy",
@@ -1002,9 +1041,11 @@ graficar_boxplots <- function(tabla, cfg, nombre_estacion, frecuencia, dir_boxpl
   nota <- if (isTRUE(cfg$stats_solo_positivos)) "Solo valores > 0" else NULL
 
   lim_y <- c(min(0, min(d$VALOR)), max(d$VALOR))   # mismo eje vertical en ambos paneles
-  p1 <- ggplot(d, aes(TODO, VALOR)) + geom_boxplot(fill = color, alpha = 0.7, coef = 1.5) +
+  # El promedio se marca con un rombo blanco
+  rombo <- stat_summary(fun = mean, geom = "point", shape = 23, size = 3, fill = "white", colour = "black")
+  p1 <- ggplot(d, aes(TODO, VALOR)) + geom_boxplot(fill = color, alpha = 0.7, coef = 1.5) + rombo +
     labs(x = NULL, y = etiqueta_y, caption = nota) + coord_cartesian(ylim = lim_y) + tema
-  p2 <- ggplot(d, aes(MES, VALOR)) + geom_boxplot(fill = color, alpha = 0.7, coef = 1.5) +
+  p2 <- ggplot(d, aes(MES, VALOR)) + geom_boxplot(fill = color, alpha = 0.7, coef = 1.5) + rombo +
     scale_x_discrete(drop = FALSE) + labs(x = NULL, y = NULL) + coord_cartesian(ylim = lim_y) + tema
 
   if (!dir.exists(dir_boxplots)) dir.create(dir_boxplots, recursive = TRUE)
@@ -1497,17 +1538,15 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
     tabla_orig <- armar_serie_original(datos$serie, datos$nombre_valor, frecuencia)
     if (is.null(filtro)) {
       tablas_cont <- list(armar_serie_continua(datos$serie, cfg, mes_inicio_hidro, hoja, frecuencia))
-      nombres_cont <- NULL
     } else {
       tablas_cont <- list(
         armar_serie_continua(serie_cal, cfg, mes_inicio_hidro, hoja, frecuencia, cal_ini, cal_fin, "calendario"),
         armar_serie_continua(serie_hid, cfg, mes_inicio_hidro, hoja, frecuencia, cont_ini, cont_fin, "hidrologico"))
-      nombres_cont <- c("Año calendario", "Año hidrológico")
     }
     tabla_orig_hid <- if (is.null(filtro)) NULL else armar_serie_original(serie_hid, datos$nombre_valor, frecuencia)
     tablas_cal <- armar_tablas_periodo(res_cal, cfg)
     tablas_hid <- armar_tablas_periodo(res_hid, cfg)
-    tabla_stats <- armar_estadisticos(cfg)
+    tabla_stats <- lapply(seq_along(tablas_cont), function(k) armar_estadisticos(cfg, hidrologico = !is.null(filtro) && k == 2))
     pos        <- disponer_hoja(tabla_orig, tablas_cont, tablas_cal, tablas_hid, tabla_stats, tabla_orig_hid)
 
     # --- Escritura ---
@@ -1518,7 +1557,7 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
     if (!is.null(tabla_orig_hid)) escribir_serie_original(wb, hoja, tabla_orig_hid, pos$serie_hid)
     for (k in seq_along(tablas_cont)) {
       escribir_serie_continua(wb, hoja, tablas_cont[[k]], pos$cont[[k]]$continua)
-      escribir_estadisticos(wb, hoja, tabla_stats, tablas_cont[[k]], pos$cont[[k]]$continua,
+      escribir_estadisticos(wb, hoja, tabla_stats[[k]], tablas_cont[[k]], pos$cont[[k]]$continua,
                             pos$cont[[k]]$stats, cfg, frecuencia)
     }
     escribir_periodo(wb, hoja, res_cal, tablas_cal, cfg, pos$cal)
@@ -1527,10 +1566,10 @@ procesar_archivo <- function(file_xlsx, codigo, dir_salida, filtro = NULL) {
     # --- Graficos ---
     graficar_periodo(wb, hoja, res_cal, tablas_cal, cfg, pos$cal, nombre_estacion)
     graficar_periodo(wb, hoja, res_hid, tablas_hid, cfg, pos$hid, nombre_estacion)
+    k_graf <- length(tablas_cont)   # solo se grafica la serie mas extensa (la hidrologica en Filtrado)
+    graficar_serie_diaria(wb, hoja, cfg, tablas_cont[[k_graf]], pos$cont[[k_graf]]$continua,
+                          pos$cont[[k_graf]]$grafico, nombre_estacion, frecuencia)
     for (k in seq_along(tablas_cont)) {
-      graficar_serie_diaria(wb, hoja, cfg, tablas_cont[[k]], pos$cont[[k]]$continua,
-                            pos$cont[[k]]$grafico, nombre_estacion, frecuencia,
-                            sufijo = if (is.null(nombres_cont)) "" else paste0(" (", nombres_cont[k], ")"))
       if (!is.null(filtro)) {
         # E1_C = año calendario, E1_H = año hidrologico
         graficar_boxplots(tablas_cont[[k]], cfg, nombre_estacion, frecuencia,
